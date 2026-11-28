@@ -57,6 +57,24 @@
       </section>
     </div>
   </div>
+
+  <div class="stack" style="margin-top:18px">
+    <section class="card pad" id="plan-download">
+      <div class="between" style="gap:16px;flex-wrap:wrap">
+        <div style="flex:1;min-width:260px">
+          <h2 class="label" data-i18n>Evacuation plan PDF</h2>
+          <p class="muted serif" style="font-size:12.5px;margin:6px 0 0">
+            Download a two-page plan with the recommended evacuation center, a street map of the walking route
+            (same flood and landslide shading as the hazard map page), your checklist, emergency numbers and notes.
+          </p>
+        </div>
+        <button class="btn primary" id="dl-plan"><i data-icon="download"></i> <span data-i18n>Download plan PDF</span></button>
+      </div>
+      <p class="muted" id="plan-status" style="font-size:11.5px;margin:10px 0 0">
+        The PDF is generated on the server. It uses OpenStreetMap streets and the city's mapped hazard layers.
+      </p>
+    </section>
+  </div>
 </main>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/core.js"></script>

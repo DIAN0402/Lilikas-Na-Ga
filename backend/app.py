@@ -17,12 +17,14 @@ from werkzeug.exceptions import HTTPException
 
 import ai_client
 import db
+import alert_dispatch
 import alerts
 import assist
 import auth
 import centers
 import hazard
 import overview
+import plans
 import routing
 import weather
 
@@ -101,11 +103,14 @@ alerts.init_app(app, need_admin)                          # /api/feed, staff ale
 assist.init_app(app, need_admin, hazard.assess, alerts.current_feed, centers.snapshot)    # Lilikas Assist (AI)
 overview.init_app(app, hazard.assess, alerts.current_feed, centers.snapshot)             # /api/overview
 weather.init_app(app, hazard.assess, alerts.current_feed)                                 # /api/weather (Open-Meteo)
-auth.init_app(app)                                        # /api/auth/*, /api/me/preferences (in memory, no DB yet)
+auth.init_app(app)                                        # /api/auth/*, /api/me/preferences
+plans.init_app(app)                                       # /api/plan.pdf (download the evacuation plan)
+alert_dispatch.init_app(app)                              # /api/me/alert-contacts, delivery status/history
 
 if __name__ == "__main__":
     centers.start()
     alerts.start()
+    alert_dispatch.start()
     ai = ai_client.describe()
     print("Lilikas Assist AI: " + (f"ON ({ai['model']} via {ai['base_url']})" if ai["enabled"]
                                    else "OFF, using simple rules (set AI_API_KEY in backend/.env to turn it on)"))

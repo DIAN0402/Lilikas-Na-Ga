@@ -94,6 +94,35 @@ What the AI may do, and the guard rails around it:
 
 On the website, Assist also works with no signal: reports are kept in an on-device outbox and sent (once, thanks to a `client_id`) when the connection returns, and the guide library is cached for the “Do this now” cards.
 
+## Evacuation plan PDF and SMS/email alerts
+The Preparedness page has a **Download plan PDF** card. The backend builds a two-page A4 plan on demand:
+the recommended evacuation center, a 1400x900 street map with the same OpenStreetMap tiles and flood/landslide
+shading as the hazard map page, the walking route, the household checklist, emergency numbers and notes.
+The map is cached under `backend/data/tiles` (git-ignored). If the tile server cannot be reached, the PDF still
+downloads with a schematic route map; set `MAP_TILES=off` to force that fallback.
+
+Residents can save contacts for **SMS or email** alerts on **Alerts -> Set up alert contacts**
+(`alert-preferences.html`). Only two kinds of feed items are ever sent:
+
+- an official evacuation order (`evac_order`), or
+- a local-government advisory (category `local`, or a rain/flood post whose source names a local government unit).
+
+Earthquake, storm and PAGASA rain-forecast items stay on the Alerts page and are never sent by SMS/email.
+Delivery is deduplicated per alert/contact/channel; a failed send is retried up to three times in six hours.
+The background check runs every `ALERT_DISPATCH_INTERVAL` seconds (default 60) when the backend is started with
+`python app.py`.
+
+To turn delivery on, add one of these groups to `backend/.env` (see `backend/.env.example`), then restart:
+
+| Channel | Settings |
+|---|---|
+| Email (SMTP) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (Gmail needs an App Password) |
+| SMS webhook | `SMS_WEBHOOK_URL` and optional `SMS_WEBHOOK_TOKEN`; the backend POSTs JSON `{to, to_e164, message}` |
+| SMS via Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` |
+
+`GET /api/alert-delivery/status` shows which channels are ready without exposing any secret. Until a channel is
+configured, the contact form still saves contacts and the test button explains what is missing.
+
 ## API
 | Endpoint | Purpose |
 |---|---|
@@ -109,6 +138,10 @@ On the website, Assist also works with no signal: reports are kept in an on-devi
 | `POST /api/assist/draft-report`, `POST /api/assist/report`, `POST /api/assist/explain` | Draft, submit, explain |
 | `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PUT /api/me/preferences` | Optional accounts (Bearer token) |
 | `GET /layers/<name>.json` | Light map layers for the website |
+| `GET /api/plan.pdf?lat&lon&label` | Two-page evacuation plan PDF (map, route, checklist, numbers) |
+| `GET /api/alert-delivery/status` | Which SMS/email channels are configured (no secrets) |
+| `GET/POST /api/me/alert-contacts`, `DELETE /api/me/alert-contacts/<id>`, `POST /api/me/alert-contacts/<id>/test` | Manage the signed-in resident's alert contacts |
+| `GET /api/me/alert-deliveries` | Recent automated SMS/email attempts for the signed-in resident |
 | Admin (header `X-Admin-Key`): `POST /api/centers/<id>`, `POST /api/admin/centers`, `DELETE /api/centers/<id>`, `POST /api/sim`, `POST /api/admin/alerts`, `DELETE /api/admin/alerts/<id>`, `GET /api/admin/reports`, `POST /api/admin/reports/<id>`, `GET /api/admin/assist/status`, `GET /api/admin/check` | Staff actions |
 
 ## Database
@@ -132,6 +165,8 @@ The backend's first line on start says which one it is using (`Database: Neon / 
 | `reports` | Reports sent through Lilikas Assist |
 | `alerts` | Earthquake alerts picked up and alerts posted by staff |
 | `centers` | Evacuation centers with their latest numbers |
+| `alert_contacts` | Saved SMS/email recipients per account (normalised address, channel, consent time) |
+| `alert_deliveries` | One row per automated send attempt: alert, contact, channel, sent/failed, error detail |
 
 - **First run on an empty database:** the starting centers in `data/stores/evacuation_centers.json` are copied in.
   Old `data/stores/reports.json` / `alerts.json` files, if any, are imported once (the files stay as a backup).
@@ -152,4 +187,5 @@ route scoring, the alert sources and the privacy notes.
 - Evacuation centers are **sample data** and capacity is simulated (`centers.py`).
 - Reports contain location and health details: add a consent notice, limit who can read them, delete old ones.
 - The admin key is one shared key for demos. Use real staff accounts and HTTPS for anything public.
+- SMS/email delivery needs real SMTP or gateway/Twilio credentials in `backend/.env`; without them the app saves contacts but reports the channel as not set up.
 - Hazard results, routes and alerts are planning aids, not official advisories.

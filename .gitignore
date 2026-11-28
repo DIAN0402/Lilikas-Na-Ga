@@ -18,6 +18,9 @@ backend/data/stores/reports.json
 backend/data/stores/alerts.json
 backend/data/stores/*.tmp
 
+# cached OpenStreetMap tiles for the PDF route map
+backend/data/tiles/
+
 # IDE
 .idea/
 .DS_Store

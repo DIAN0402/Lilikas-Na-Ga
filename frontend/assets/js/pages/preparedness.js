@@ -54,4 +54,45 @@ $("#create-msg").onclick = e => { if (!$("#consent").checked) { e.preventDefault
 $("#use-device").onclick = () => { location.href = "location.html?next=preparedness.html%23share"; };
 LNG.on("location", syncShare);
 syncShare(); renderTasks();
+
+// ---- download the full evacuation plan PDF (map + checklist + emergency numbers)
+const planBtn = $("#dl-plan");
+const planStatus = $("#plan-status");
+planBtn.onclick = async () => {
+  const l = LNG.loc(), s = LNG.session();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 90000);
+  planBtn.disabled = true;
+  planStatus.textContent = "Preparing your plan... This can take a few seconds while the map is drawn.";
+  try {
+    const q = new URLSearchParams({ lat: l.lat, lon: l.lon, label: l.label || "Selected place" });
+    const res = await fetch(LNG.apiUrl("/api/plan.pdf?" + q), {
+      headers: s ? { Authorization: "Bearer " + s.token } : {},
+      signal: ctl.signal,
+    });
+    if (!res.ok) {
+      let msg = `Could not create the PDF (${res.status}).`;
+      try { const d = await res.json(); if (d && d.error) msg = d.error; } catch { /* not JSON */ }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "lilikas-evacuation-plan.pdf";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+    planStatus.textContent = "Downloaded. Check that the recommended center is still open before you leave.";
+    LNG.toast("Evacuation plan downloaded.");
+  } catch (e) {
+    const msg = e.name === "AbortError" ? "The map took too long to draw. Please try again." : (e.message || "Could not create the PDF.");
+    planStatus.textContent = msg;
+    LNG.toast(msg);
+  } finally {
+    clearTimeout(timer);
+    planBtn.disabled = false;
+  }
+};
 })();

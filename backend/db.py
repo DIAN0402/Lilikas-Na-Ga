@@ -74,6 +74,30 @@ CREATE TABLE IF NOT EXISTS centers (
     position    INTEGER NOT NULL,              -- keeps the list in the order staff entered it
     data        TEXT NOT NULL                  -- the full center as JSON, with its latest occupied/status
 );
+CREATE TABLE IF NOT EXISTS alert_contacts (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    contact     TEXT NOT NULL,                 -- normalised email or 09xxxxxxxxx
+    channel     TEXT NOT NULL,                 -- email | sms
+    consent     TEXT NOT NULL,                 -- when the account holder confirmed permission
+    created     TEXT NOT NULL,
+    UNIQUE (user_id, contact)
+);
+CREATE INDEX IF NOT EXISTS alert_contacts_user ON alert_contacts(user_id);
+CREATE TABLE IF NOT EXISTS alert_deliveries (
+    id          TEXT PRIMARY KEY,
+    alert_id    TEXT NOT NULL,
+    alert_title TEXT NOT NULL,
+    contact_id  TEXT NOT NULL REFERENCES alert_contacts(id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel     TEXT NOT NULL,                 -- email | sms
+    status      TEXT NOT NULL,                 -- sent | failed
+    detail      TEXT,                          -- error text for a failed attempt
+    created     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alert_deliveries_pair ON alert_deliveries(alert_id, contact_id, channel, status);
+CREATE INDEX IF NOT EXISTS alert_deliveries_user ON alert_deliveries(user_id, created);
 """
 
 IntegrityError = (sqlite3.IntegrityError,) + ((psycopg.IntegrityError,) if psycopg else ())
