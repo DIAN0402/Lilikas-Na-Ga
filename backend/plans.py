@@ -1,9 +1,9 @@
 """Download the household evacuation plan as a PDF.
 
-The one-page PDF combines the recommended evacuation center, a map that
+The two-page PDF combines the recommended evacuation center, a map that
 matches the hazard map page (streets, hazard shading, route and center pins),
-a short before-you-leave checklist and emergency numbers. It is generated on
-demand and never stored on disk.
+the household checklist, why this center, emergency numbers and notes. It is
+generated on demand and never stored on disk.
 
 Route:
     GET /api/plan.pdf?lat=&lon=&label=
@@ -109,6 +109,7 @@ def make_pdf(user, lat, lon, label):
 
     best = _best(plan)
     routes = (plan or {}).get("routes") or []
+    checklist = ((user or {}).get("preferences") or {}).get("checklist") or []
     map_image = _map_for(lat, lon, label, best, routes)
 
     try:
@@ -117,7 +118,8 @@ def make_pdf(user, lat, lon, label):
         raise RuntimeError("PDF generation is not installed on the server. Run: pip install fpdf2") from exc
 
     data = plan_pdf.build(user=user, origin=(lat, lon, label), plan=plan,
-                          map_image=map_image, generated=datetime.now(PHT))
+                          map_image=map_image, checklist_ids=checklist,
+                          generated=datetime.now(PHT))
     return data, plan
 
 
@@ -130,7 +132,8 @@ def init_app(app):
     def api_plan_pdf():
         user = auth.current_user()
         lat, lon, label = _origin_for(request.args, user)
-        key = (round(lat, 5), round(lon, 5), (user or {}).get("id"))
+        checklist = tuple(((user or {}).get("preferences") or {}).get("checklist") or [])
+        key = (round(lat, 5), round(lon, 5), (user or {}).get("id"), checklist)
 
         now = time.time()
         with _lock:

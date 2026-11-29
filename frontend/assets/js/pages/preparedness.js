@@ -54,7 +54,7 @@ $("#use-device").onclick = () => { location.href = "location.html?next=preparedn
 LNG.on("location", syncShare);
 syncShare(); renderTasks();
 
-// ---- the one-page evacuation plan PDF (static hazard map + emergency numbers)
+// ---- the evacuation plan PDF (map + checklist + emergency numbers)
 async function planPdfBlob() {
   const l = LNG.loc(), s = LNG.session();
   const ctl = new AbortController();

@@ -29,8 +29,8 @@ import settings
 
 log = logging.getLogger(__name__)
 
-W, H = 1400, 1000                # rendered pixels; printed across A4 at ~200 dpi
-MIN_ZOOM, MAX_ZOOM = 13, 16      # the website fits routes with maxZoom 16
+W, H = 1400, 900                 # rendered pixels; printed across A4 at ~200 dpi
+MIN_ZOOM, MAX_ZOOM = 13, 18      # print frames tighter than the website's maxZoom 16
 DEFAULT_ZOOM = 14                # used when there is no route to frame
 PAD = 110                        # pixels kept free around the route
 S = 1.9                          # CSS px on the website -> canvas px
@@ -509,6 +509,52 @@ def _tag(draw, xy, parts, width, height, align="left", paint=True):
     return x, y, box_w, box_h
 
 
+def _north(img, width, height):
+    """The circular north arrow, top right, like the reference map."""
+    draw = ImageDraw.Draw(img)
+    nx, ny = width - 58, 58
+    draw.ellipse([nx - 30, ny - 30, nx + 30, ny + 30],
+                 fill=(255, 255, 255, 235), outline=(205, 210, 206), width=2)
+    draw.polygon([(nx, ny - 17), (nx - 8, ny + 7), (nx, ny + 2)], fill=NAVY + (255,))
+    draw.polygon([(nx, ny - 17), (nx + 8, ny + 7), (nx, ny + 2)], fill=(150, 160, 172, 255))
+    font = _font(16)
+    text = "N"
+    draw.text((nx - draw.textlength(text, font=font) / 2, ny + 9), text,
+              font=font, fill=NAVY + (255,))
+
+
+def _legend_box(img, origin, zoom, width, height):
+    """The legend box with the scale bar, bottom left, like the reference map."""
+    draw = ImageDraw.Draw(img)
+    font = _font(18)
+    rows = [("Flood-prone", FLOOD[1]), ("Landslide-prone", SLIDE[1])]
+    pad, row_h, scale_h = 14, 26, 42
+    box_w = 252
+    box_h = pad + len(rows) * row_h + scale_h
+    bx, by = 18, height - box_h - 18
+    draw.rounded_rectangle([bx, by, bx + box_w, by + box_h], radius=10,
+                           fill=(255, 255, 255, 238), outline=(205, 210, 206), width=2)
+    ty = by + pad
+    for label, colour in rows:
+        draw.rectangle([bx + 14, ty + 3, bx + 38, ty + 21], fill=colour + (255,))
+        draw.text((bx + 48, ty + 1), label, font=font, fill=SLATE + (255,))
+        ty += row_h
+
+    metres_per_px = 156543.03392 * math.cos(math.radians(float(origin[0]))) / (2 ** zoom)
+    metres = 10
+    for candidate in (5000, 2000, 1000, 500, 200, 100, 50, 20, 10):
+        if candidate / metres_per_px <= 150:
+            metres = candidate
+            break
+    bar = max(metres / metres_per_px, 30)
+    x0, sy = bx + 14, ty + 16
+    draw.line([x0, sy, x0 + bar, sy], fill=NAVY + (255,), width=4)
+    draw.line([x0, sy - 7, x0, sy + 7], fill=NAVY + (255,), width=4)
+    draw.line([x0 + bar, sy - 7, x0 + bar, sy + 7], fill=NAVY + (255,), width=4)
+    label = f"{metres / 1000:g} km" if metres >= 1000 else f"{metres:g} m"
+    draw.text((x0 + bar + 12, sy - 11), label, font=font, fill=NAVY + (255,))
+
+
 def _labels(img, px, origin, best, width, height):
     """Title tag, marker tooltips and the OpenStreetMap attribution."""
     draw = ImageDraw.Draw(img)
@@ -587,6 +633,8 @@ def render(origin, best=None, alt_routes=None, width=W, height=H):
         _boundary(ov, px)
         _faults(ov, px)
         _routes(ov, px, origin, best, alt_routes)
+        _north(ov, width, height)
+        _legend_box(ov, origin, zoom, width, height)
         _you(ov, px(float(origin[0]), float(origin[1])))
         end = _line_points(best, px)
         center = (best or {}).get("center") or {}

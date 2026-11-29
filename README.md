@@ -94,10 +94,12 @@ What the AI may do, and the guard rails around it:
 On the website, Assist also works with no signal: reports are kept in an on-device outbox and sent (once, thanks to a `client_id`) when the connection returns, and the guide library is cached for the “Do this now” cards.
 
 ## Evacuation plan PDF and SMS/email alerts
-The Preparedness page has a **Download plan PDF** card. The backend builds a one-page A4 plan on demand:
-the recommended evacuation center, a map that looks like the hazard map page (OpenStreetMap streets, the
-city's flood/landslide shading, the dashed boundary, faults, the walking route with the alternatives, and the
-same start / evacuation-center pins and labels), a short "before you leave" checklist, and emergency numbers.
+The Preparedness page has a **Download plan PDF** card. The backend builds a two-page A4 plan on demand:
+page 1 has the header, who the plan is for, the recommended evacuation center (walk / distance / spaces left)
+and a map that looks like the hazard map page (OpenStreetMap streets, the city's flood/landslide shading, the
+dashed boundary, faults, the walking route with the alternatives, the same start / evacuation-center pins and
+labels, plus an in-map legend with a scale bar and a north arrow); page 2 has the household checklist, why this
+center, emergency numbers, what to do if the center cannot be reached, and notes lines.
 Tiles are downloaded from `tile.openstreetmap.org` with a contactable User-Agent and cached under
 `backend/data/tiles` (git-ignored), so a place is fetched once; if the network is unavailable the plan still
 downloads with the hazard layers on a plain background.
@@ -139,7 +141,7 @@ configured, the contact form still saves contacts and the test button explains w
 | `POST /api/assist/draft-report`, `POST /api/assist/report`, `POST /api/assist/explain` | Draft, submit, explain |
 | `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PUT /api/me/preferences` | Optional accounts (Bearer token) |
 | `GET /layers/<name>.json` | Light map layers for the website |
-| `GET /api/plan.pdf?lat&lon&label` | One-page evacuation plan PDF (hazard-map style map, route, emergency numbers) |
+| `GET /api/plan.pdf?lat&lon&label` | Two-page evacuation plan PDF (map, route, checklist, emergency numbers) |
 | `GET /api/alert-delivery/status` | Which SMS/email channels are configured (no secrets) |
 | `GET/POST /api/me/alert-contacts`, `DELETE /api/me/alert-contacts/<id>`, `POST /api/me/alert-contacts/<id>/test` | Manage the signed-in resident's alert contacts |
 | `GET /api/me/alert-deliveries` | Recent automated SMS/email attempts for the signed-in resident |
