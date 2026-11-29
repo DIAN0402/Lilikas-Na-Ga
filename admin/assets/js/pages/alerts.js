@@ -77,6 +77,7 @@ function composer() {
       <label class="field"><span>Source</span><input id="a-src" list="src-list" value="PAGASA"><datalist id="src-list">${SOURCES.map(s => `<option value="${s}">`).join("")}</datalist></label>
       <label class="field"><span>Ends after (hours)</span><input id="a-hours" type="number" min="0.5" max="168" step="0.5" value="6"></label></div>
     <label class="check"><input type="checkbox" id="a-evac"> This is an official evacuation order</label>
+    <p class="hint" style="margin:8px 0 0">Evacuation orders and local advice are also sent by SMS or email to the contacts residents saved. Rain &amp; flood posts are sent only when the source names a local government unit (city, barangay, municipal).</p>
     <div class="box"><span class="label-sm">${icon("eye")}What residents will see</span><div id="preview"></div>
       <span class="muted serif" style="font-size:12px" id="reach">Counting residents…</span></div>
     <div class="row2"><button class="btn" id="clear" type="button">Clear</button><button class="btn primary" id="publish" type="button">${icon("send")}Publish alert</button></div>

@@ -37,7 +37,6 @@ if (hotBox) hotBox.innerHTML = HOT.groups.map(g => `<p class="contact-group">${e
   `<div class="contact"><div><b>${esc(h.name)}</b><br><small class="muted">${esc(h.note)}</small></div>
     <a class="tel" href="${window.LNG_TEL(h.number)}" aria-label="Call ${esc(h.name)}, ${esc(h.number)}">${icon("phone")}${esc(h.number)}</a></div>`).join("")).join("")
   + (HOT.source ? `<p class="contact-src">Numbers from the ${esc(HOT.source)}. Landlines use area code 043.</p>` : "");
-$("#print").onclick = () => window.print();
 $("#dl").onclick = () => {
   const l = LNG.loc();
   const text = [`LILIKAS NA GA? HOUSEHOLD SAFETY PLAN`, `Area: ${l.label}`, `Printed: ${new Date().toLocaleString()}`, ``,
@@ -50,4 +49,74 @@ $("#dl").onclick = () => {
 $("#faq").innerHTML = FAQ.map(([q, a], i) => `<details ${i ? "" : "open"} style="margin-bottom:10px"><summary class="quote" style="cursor:pointer">“${esc(q)}”</summary><p class="muted serif" style="font-size:12.5px;margin:0 0 6px">${esc(a)}</p></details>`).join("");
 
 renderTasks();
+
+// ---- the evacuation plan PDF (map + checklist + emergency numbers)
+async function planPdfBlob() {
+  const l = LNG.loc(), s = LNG.session();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const q = new URLSearchParams({ lat: l.lat, lon: l.lon, label: l.label || "Selected place" });
+    const res = await fetch(LNG.apiUrl("/api/plan.pdf?" + q), {
+      headers: s ? { Authorization: "Bearer " + s.token } : {},
+      signal: ctl.signal,
+    });
+    if (!res.ok) {
+      let msg = `Could not create the PDF (${res.status}).`;
+      try { const d = await res.json(); if (d && d.error) msg = d.error; } catch { /* not JSON */ }
+      throw new Error(msg);
+    }
+    return await res.blob();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function planError(e) {
+  return e.name === "AbortError" ? "The map took too long to draw. Please try again." : (e.message || "Could not create the PDF.");
+}
+$("#print").onclick = async () => {
+  const win = window.open("", "_blank");
+  try {
+    const href = URL.createObjectURL(await planPdfBlob());
+    if (win) {
+      win.location.href = href;
+      setTimeout(() => URL.revokeObjectURL(href), 60000);
+    } else {
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = "lilikas-evacuation-plan.pdf";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    }
+  } catch (e) {
+    const msg = e.name === "AbortError" ? planError(e) : (e.message || "Could not open the plan. Try Download plan PDF instead.");
+    LNG.toast(msg);
+    if (win) win.close();
+  }
+};
+const planBtn = $("#dl-plan");
+const planStatus = $("#plan-status");
+planBtn.onclick = async () => {
+  planBtn.disabled = true;
+  planStatus.textContent = "Preparing your plan... This can take a few seconds while the map is drawn.";
+  try {
+    const blob = await planPdfBlob();
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "lilikas-evacuation-plan.pdf";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+    planStatus.textContent = "Downloaded. Check that the recommended center is still open before you leave.";
+    LNG.toast("Evacuation plan downloaded.");
+  } catch (e) {
+    const msg = planError(e);
+    planStatus.textContent = msg;
+    LNG.toast(msg);
+  } finally {
+    planBtn.disabled = false;
+  }
+};
 })();

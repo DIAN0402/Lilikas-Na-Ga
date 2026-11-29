@@ -23,12 +23,14 @@ from werkzeug.exceptions import HTTPException
 import admin_api
 import ai_client
 import db
+import alert_dispatch
 import alerts
 import assist
 import auth
 import centers
 import hazard
 import overview
+import plans
 import routing
 import staff
 import stt
@@ -122,10 +124,13 @@ stt.init_app(app)                                         # /api/assist/transcri
 staff.init_app(app, key_ok)                               # /api/staff/*, /api/admin/staff (admin site log-in)
 admin_api.init_app(app, alerts.current_feed, centers.snapshot,          # /api/admin/overview, residents, guides
                    lambda lat, lon: overview.build(lat, lon, hazard.assess, alerts.current_feed, centers.snapshot))
+plans.init_app(app)                                       # /api/plan.pdf (download the evacuation plan)
+alert_dispatch.init_app(app)                              # /api/me/alert-contacts, delivery status/history
 
 if __name__ == "__main__":
     centers.start()
     alerts.start()
+    alert_dispatch.start()
     ai = ai_client.describe()
     print("Lilikas Assist AI: " + (f"ON ({ai['model']} via {ai['base_url']})" if ai["enabled"]
                                    else "OFF, using simple rules (set AI_API_KEY in backend/.env to turn it on)"))

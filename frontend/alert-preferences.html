@@ -40,6 +40,42 @@
       </div>
     </div>
   </section>
+
+  <section class="sheet" id="alert-contacts">
+    <div class="head">
+      <span class="ib"><i data-icon="msg"></i></span>
+      <h1>Text or email alerts</h1>
+      <p>Add the people who should receive official evacuation orders and local-government advisories.
+        Only those two kinds of messages are sent to these contacts.</p>
+    </div>
+    <div class="body">
+      <div id="delivery-status"></div>
+      <div id="contacts-guest" hidden>
+        <div class="notice warn"><i data-icon="lock"></i><span>Log in to add and manage alert contacts.</span></div>
+        <div class="actions"><a class="btn primary" href="login.html?next=alert-preferences.html">Log in</a></div>
+      </div>
+      <form id="contact-form" hidden>
+        <div class="field"><span>Name</span>
+          <input class="input" id="c-name" maxlength="80" required placeholder="Who should receive the alert?"></div>
+        <div class="field"><span>Mobile number or email</span>
+          <input class="input" id="c-contact" maxlength="190" required placeholder="0917 123 4567 or name@email.com"></div>
+        <div class="field"><span>Send by</span>
+          <select class="input" id="c-channel">
+            <option value="">Detect automatically</option>
+            <option value="sms">SMS</option>
+            <option value="email">Email</option>
+          </select></div>
+        <label class="check" style="margin:14px 0"><input type="checkbox" id="c-consent">
+          <span>I have this person's permission to send them emergency alerts.</span></label>
+        <div class="actions"><button class="btn primary" id="c-add"><i data-icon="plus"></i> Add contact</button></div>
+      </form>
+      <div id="contact-list" style="margin-top:14px"></div>
+      <div id="delivery-history" style="margin-top:14px"></div>
+      <div class="notice" style="margin-top:14px"><i data-icon="info"></i><span>
+        Automated alerts are sent only for official evacuation orders and local-government advisories.
+        Earthquake, storm and rain-forecast feed items are not sent by SMS or email.</span></div>
+    </div>
+  </section>
 </main>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/core.js"></script>
@@ -81,6 +117,103 @@
     if (r === "granted") new Notification("Lilikas na ga?", { body: "Notifications are on. We will notify you about new alerts while the site is open." });
   };
   saved ? show() : edit();
+})();
+</script>
+<script>
+/* SMS / email alert contacts: only evacuation orders and local-government advisories. */
+(() => {
+  "use strict";
+  const { $, esc, icon, api, user, toast } = LNG;
+  const signed = !!user();
+
+  function renderStatus(st) {
+    const c = (st && st.channels) || {};
+    $("#delivery-status").innerHTML = [["email", "Email"], ["sms", "SMS"]].map(([key, label]) => {
+      const ch = c[key] || {};
+      return `<div class="notice ${ch.configured ? "ok" : "warn"}" style="margin-bottom:8px">
+        ${icon(ch.configured ? "checkCircle" : "info")}
+        <span><b>${label}:</b> ${ch.configured
+          ? `ready${ch.provider ? " via " + esc(ch.provider) : ""}.`
+          : `not set up yet. ${esc(ch.hint || "Ask the administrator to configure delivery.")}`}</span></div>`;
+    }).join("");
+  }
+
+  function renderContacts(list) {
+    $("#contact-list").innerHTML = list.length
+      ? `<h3 style="font-size:14px;margin:0 0 8px">Your contacts</h3>` + list.map(c => `
+        <div class="contact">
+          <div><b>${esc(c.name)}</b><br><small class="muted">${esc(c.contact)} · ${c.channel === "sms" ? "SMS" : "Email"}</small></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn sm" data-test="${esc(c.id)}">Send test</button>
+            <button class="link" data-del="${esc(c.id)}">Remove</button>
+          </div>
+        </div>`).join("")
+      : `<p class="muted serif" style="font-size:12.5px;margin:0">No contacts yet. Add one above.</p>`;
+  }
+
+  function renderHistory(rows) {
+    $("#delivery-history").innerHTML = rows.length
+      ? `<h3 style="font-size:14px;margin:0 0 8px">Recent automated alerts</h3>` + rows.map(r => `
+        <div class="contact">
+          <div><b>${esc(r.alert_title || "Alert")}</b><br>
+            <small class="muted">${esc(r.contact_name)} · ${esc(r.contact_address)} · ${r.channel === "sms" ? "SMS" : "Email"}</small></div>
+          <span class="badge ${r.status === "sent" ? "ok" : "warn"}" title="${esc(r.detail || "")}">${r.status === "sent" ? "Sent" : "Failed"}</span>
+        </div>`).join("")
+      : "";
+  }
+
+  async function loadStatus() {
+    try { renderStatus(await api("/api/alert-delivery/status")); }
+    catch (e) { $("#delivery-status").innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
+  }
+
+  async function loadContacts() {
+    if (!signed) return;
+    try {
+      const d = await api("/api/me/alert-contacts");
+      renderContacts(d.contacts || []);
+    } catch (e) { $("#contact-list").innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
+    try { renderHistory((await api("/api/me/alert-deliveries")).deliveries || []); }
+    catch { renderHistory([]); }
+  }
+
+  if (!signed) {
+    $("#contacts-guest").hidden = false;
+  } else {
+    $("#contact-form").hidden = false;
+    $("#contact-form").onsubmit = async e => {
+      e.preventDefault();
+      if (!$("#c-consent").checked) { toast("Tick the permission box first."); return; }
+      const btn = $("#c-add");
+      btn.disabled = true;
+      try {
+        await api("/api/me/alert-contacts", { method: "POST", body: {
+          name: $("#c-name").value, contact: $("#c-contact").value,
+          channel: $("#c-channel").value, consent: true,
+        }});
+        $("#contact-form").reset();
+        toast("Contact added. Only evacuation orders and local-government advisories will be sent.");
+        await loadContacts();
+      } catch (err) { toast(err.message); }
+      finally { btn.disabled = false; }
+    };
+    $("#contact-list").onclick = async e => {
+      const del = e.target.closest("[data-del]"), test = e.target.closest("[data-test]");
+      if (del) {
+        if (!confirm("Remove this contact from your alert list?")) return;
+        try { await api("/api/me/alert-contacts/" + encodeURIComponent(del.dataset.del), { method: "DELETE" }); toast("Contact removed."); await loadContacts(); }
+        catch (err) { toast(err.message); }
+      } else if (test) {
+        test.disabled = true;
+        try { await api("/api/me/alert-contacts/" + encodeURIComponent(test.dataset.test) + "/test", { method: "POST" }); toast("Test message sent."); await loadContacts(); }
+        catch (err) { toast(err.message); }
+        finally { test.disabled = false; }
+      }
+    };
+  }
+
+  loadStatus();
+  loadContacts();
 })();
 </script>
 </body>
