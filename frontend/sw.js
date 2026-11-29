@@ -1,6 +1,6 @@
 /* Offline support: keeps the website's own files (pages, styles, scripts, images) so the app still opens with no
    signal. API calls are never cached here; Assist keeps its own copy of the guides and an outbox for reports. */
-const CACHE = "lilikas-v30";
+const CACHE = "lilikas-v31";
 const SHELL = ["index.html", "overview.html", "map.html", "alerts.html", "preparedness.html", "location.html", "share.html",
   "alert-preferences.html", "route.html", "methodology.html", "login.html", "signup.html", "info.html",
   "assets/css/theme.css", "assets/css/app.css", "assets/css/pages.css", "assets/css/public.css",
@@ -14,7 +14,7 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;     // API and map tiles go straight to the network
   // network first (so edits show up right away), the saved copy only when there is no connection
-  e.respondWith(caches.open(CACHE).then(c => fetch(e.request)
+  e.respondWith(caches.open(CACHE).then(c => fetch(e.request, { cache: "no-cache" })
     .then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })
     .catch(() => c.match(e.request, { ignoreSearch: true }))));
 });

@@ -50,9 +50,9 @@ for port in 5000 5173 5174; do lsof -ti tcp:$port 2>/dev/null | xargs kill 2>/de
 
 (cd backend && exec .venv/bin/python app.py) &
 BACK=$!
-(cd frontend && exec "$PY" -m http.server 5173 --bind 127.0.0.1) >/dev/null 2>&1 &
+(exec "$PY" serve.py 5173 frontend) >/dev/null 2>&1 &
 FRONT=$!
-(cd admin && exec "$PY" -m http.server 5174 --bind 127.0.0.1) >/dev/null 2>&1 &
+(exec "$PY" serve.py 5174 admin) >/dev/null 2>&1 &
 ADMIN=$!
 trap 'echo; echo "Stopping…"; kill $BACK $FRONT $ADMIN 2>/dev/null; exit 0' INT TERM
 
