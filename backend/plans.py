@@ -1,8 +1,9 @@
 """Download the household evacuation plan as a PDF.
 
-The one-page PDF combines the recommended evacuation center, a static hazard
-map with the walking route, a short before-you-leave checklist and emergency
-numbers. It is generated on demand and never stored on disk.
+The one-page PDF combines the recommended evacuation center, a map that
+matches the hazard map page (streets, hazard shading, route and center pins),
+a short before-you-leave checklist and emergency numbers. It is generated on
+demand and never stored on disk.
 
 Route:
     GET /api/plan.pdf?lat=&lon=&label=
@@ -69,8 +70,8 @@ def _origin_for(payload, user):
     return round(lat, 5), round(lon, 5), label
 
 
-def _map_for(lat, lon, label, best):
-    """Render the static hazard map once per place/center, then reuse it for a few minutes."""
+def _map_for(lat, lon, label, best, routes):
+    """Render the map once per place/center, then reuse it for a few minutes."""
     center = (best or {}).get("center") or {}
     key = (round(lat, 4), round(lon, 4), center.get("id"), center.get("lat"), center.get("lon"))
     now = time.time()
@@ -84,7 +85,7 @@ def _map_for(lat, lon, label, best):
     except ImportError as exc:              # Pillow is missing
         raise RuntimeError("Map rendering is not installed on the server. Run: pip install Pillow") from exc
 
-    image = plan_map.render((lat, lon, label), best)
+    image = plan_map.render((lat, lon, label), best, routes)
     if image:
         with _lock:
             if len(_maps) > 32:
@@ -107,7 +108,8 @@ def make_pdf(user, lat, lon, label):
         plan = {"routes": [], "message": "A route could not be planned right now."}
 
     best = _best(plan)
-    map_image = _map_for(lat, lon, label, best)
+    routes = (plan or {}).get("routes") or []
+    map_image = _map_for(lat, lon, label, best, routes)
 
     try:
         import plan_pdf

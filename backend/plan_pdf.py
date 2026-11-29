@@ -1,9 +1,9 @@
 """Build the one-page household evacuation plan PDF.
 
 The page is meant to be printed and used on the way out: the recommended
-evacuation center, a static hazard map with the walking route, a short
-"before you leave" checklist, and emergency numbers. The map is drawn from
-the local hazard layers, so no tiles or network requests are needed.
+evacuation center, the route map (the same street/hazard picture as the
+hazard map page), a short "before you leave" checklist, and emergency
+numbers.
 
 Text is sanitised to Latin-1 because the built-in Helvetica font only
 supports that range. The page says the document is a planning aid, not an
@@ -239,14 +239,46 @@ def _sketch(pdf, origin, best):
           size=8, h=4)
 
 
+def _legend(pdf):
+    """The legend row under the map, matching app.css .legend on the map page."""
+    y = pdf.get_y() + 1.6
+    items = [
+        ("square", (79, 143, 208), "Flood: darker = higher"),
+        ("square", (215, 155, 59), "Landslide"),
+        ("circle", (211, 47, 47), "Your location"),
+        ("line", (211, 47, 47), "Route"),
+        ("circle", (35, 118, 96), "Open center (ring = recommended)"),
+    ]
+    pdf.set_font("Helvetica", "", 7.4)
+    pdf.set_text_color(*SLATE)
+    x = MARGIN
+    for kind, color, text in items:
+        if kind == "square":
+            pdf.set_fill_color(*color)
+            pdf.rect(x, y + 0.35, 2.7, 2.7, style="F")
+        elif kind == "circle":
+            pdf.set_fill_color(*color)
+            pdf.ellipse(x, y + 0.35, 2.7, 2.7, style="F")
+        else:
+            pdf.set_draw_color(*color)
+            pdf.set_line_width(1.1)
+            pdf.line(x, y + 1.7, x + 2.7, y + 1.7)
+        width = pdf.get_string_width(text)
+        pdf.set_xy(x + 3.6, y - 0.55)
+        pdf.cell(width + 0.5, 3.6, text=clean(text))
+        x += 3.6 + width + 4.2
+    pdf.set_y(y + 4.8)
+
+
 def _map(pdf, map_image, origin, best):
     _section(pdf, "Route map")
     y = pdf.get_y()
     if map_image:
         pdf.image(io.BytesIO(map_image), x=MARGIN, y=y, w=CONTENT_W)
         pdf.set_y(y + MAP_H + 1.5)
-        _para(pdf, "Static hazard map: flood and landslide hazard shading, walking route, start and "
-                   "evacuation center. Check the live map before leaving.", size=7.6, h=3.8)
+        _legend(pdf)
+        _para(pdf, "Streets © OpenStreetMap contributors. Flood and landslide shading is planning data, "
+                   "not a live warning - check the live map before leaving.", size=7.6, h=3.8)
     else:
         _sketch(pdf, origin, best)
 

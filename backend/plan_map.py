@@ -1,16 +1,27 @@
-"""Render the static hazard map used by the evacuation-plan PDF.
+"""Render the map used by the evacuation-plan PDF.
 
-The picture is drawn entirely from the same local hazard layers as the hazard
-map page: the city boundary, flood and landslide shading, active faults, the
-walking route, and start / evacuation-center markers. No map tiles or network
-requests are used, so the plan works offline and always uses the same data.
+The picture reproduces the hazard map page (frontend/map.html + mapkit.js) as
+closely as a server-side image can: OpenStreetMap street tiles, the city's
+flood / landslide shading, the dashed boundary, active faults, the walking
+route with the alternative routes, the same start / evacuation-center pins,
+the same white tooltip labels and the OpenStreetMap attribution.
 
-The legend, scale bar and north arrow make the map readable on paper.
+Tiles come from tile.openstreetmap.org with a contactable User-Agent (OSM's
+tile policy) and are cached under backend/data/tiles, so a neighbourhood is
+downloaded once and later PDFs need no network. If a tile cannot be reached
+(or USE_TILES is False) the streets are left out and the hazard layers are
+drawn on the plain map background instead, so a plan is always produced.
+
+There are no settings for this: the tile server and user agent are fixed in
+this module, and the legend itself is drawn by plan_pdf below the image.
 """
 import io
 import json
 import logging
 import math
+import threading
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -19,24 +30,40 @@ import settings
 log = logging.getLogger(__name__)
 
 W, H = 1400, 1000                # rendered pixels; printed across A4 at ~200 dpi
-MIN_ZOOM, MAX_ZOOM = 13, 17
+MIN_ZOOM, MAX_ZOOM = 13, 16      # the website fits routes with maxZoom 16
 DEFAULT_ZOOM = 14                # used when there is no route to frame
 PAD = 110                        # pixels kept free around the route
+S = 1.9                          # CSS px on the website -> canvas px
 
-# Same palette as frontend/assets/js/mapkit.js.
+# OpenStreetMap tiles (fixed here on purpose - no environment settings).
+TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+TILE_AGENT = "LilikasNaGa/1.0 (lilikasnaga@gmail.com)"
+TILE_DIR = settings.DATA_DIR / "tiles"
+TILE_TIMEOUT = 4.0
+TILE_WORKERS = 8
+MAX_TILE_FILES = 1500            # the cache is pruned to about this size
+USE_TILES = True                 # tests turn this off so they never hit the network
+
+# Same palette as frontend/assets/js/mapkit.js and theme.css.
 FLOOD = ((158, 197, 234), (79, 143, 208), (31, 90, 166))
 SLIDE = ((240, 207, 138), (215, 155, 59), (168, 99, 26))
-BOUNDARY = (95, 112, 131)
-FAULT = (211, 47, 47)
-ROUTE = (211, 47, 47)
-START = (35, 118, 96)
-CENTER = (122, 23, 23)
-INK = (11, 37, 69)
-MUTED = (95, 112, 131)
-PAPER = (246, 243, 237)
-CITY = (237, 242, 236)
+BOUNDARY = (95, 112, 131)        # --slate, the dashed city outline
+FAULT = (211, 47, 47)            # --red fault dots
+ROUTE = (211, 47, 47)            # --red, the selected route
+ROUTE_ALT = (138, 152, 169)      # --slate-l, the other routes
+START = (211, 47, 47)            # --red, the "you" dot
+OPEN = (35, 118, 96)             # --green, an open center pin
+FULL = (211, 47, 47)
+CLOSED = (147, 97, 22)
+OTHER = (89, 98, 122)
+NAVY = (11, 37, 69)              # --navy label text
+SLATE = (95, 112, 131)           # --slate
+LAND = (242, 239, 233)           # OSM land colour, used when there are no tiles
+MAPBG = (220, 228, 218)          # --map-1, the page's empty-map background
 
 _layers = {}                     # name -> (file stamp, parsed data)
+_writes = [0]
+_write_lock = threading.Lock()
 
 
 # ----------------------------------------------------------------------
@@ -90,6 +117,96 @@ def _projector(pts, zoom, width, height):
         return x - left, y - top
 
     return px, left, top
+
+
+# ----------------------------------------------------------------------
+# OpenStreetMap tiles
+# ----------------------------------------------------------------------
+def _tile_path(z, x, y):
+    return TILE_DIR / str(z) / str(x) / f"{y}.png"
+
+
+def _prune():
+    """Keep the on-disk tile cache at a sane size."""
+    try:
+        files = [p for p in TILE_DIR.rglob("*.png") if p.is_file()]
+        if len(files) <= MAX_TILE_FILES:
+            return
+        files.sort(key=lambda p: p.stat().st_mtime)
+        for path in files[: len(files) - MAX_TILE_FILES]:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _note_write():
+    with _write_lock:
+        _writes[0] += 1
+        prune = _writes[0] % 64 == 0
+    if prune:
+        _prune()
+
+
+def _fetch_tile(z, x, y):
+    """(z, x, y, png bytes) from the disk cache or the network, else None."""
+    path = _tile_path(z, x, y)
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            return z, x, y, path.read_bytes()
+    except OSError:
+        pass
+    if not USE_TILES:
+        return None
+
+    req = urllib.request.Request(TILE_URL.format(z=z, x=x, y=y),
+                                 headers={"User-Agent": TILE_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=TILE_TIMEOUT) as resp:
+            data = resp.read(262_144)
+        if not data.startswith(b"\x89PNG"):
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(path)
+        _note_write()
+        return z, x, y, data
+    except Exception:
+        return None
+
+
+def _streets(zoom, left, top, width, height):
+    """The OSM street layer as an RGB image, or None when it is unavailable."""
+    if not USE_TILES:
+        return None
+    x0, x1 = int(math.floor(left / 256)), int(math.floor((left + width - 1) / 256))
+    y0, y1 = int(math.floor(top / 256)), int(math.floor((top + height - 1) / 256))
+    jobs = [(zoom, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    if not jobs or any(x < 0 or y < 0 or x >= 2 ** zoom or y >= 2 ** zoom for _, x, y in jobs):
+        return None
+
+    got = {}
+    with ThreadPoolExecutor(max_workers=min(TILE_WORKERS, len(jobs))) as pool:
+        for res in pool.map(lambda t: _fetch_tile(*t), jobs):
+            if res:
+                got[(res[0], res[1], res[2])] = res[3]
+    if len(got) != len(jobs):
+        return None                    # any missing tile: draw without streets
+
+    img = Image.new("RGB", (width, height), LAND)
+    try:
+        for (z, x, y), blob in got.items():
+            tile = Image.open(io.BytesIO(blob)).convert("RGB")
+            if tile.size != (256, 256):
+                tile = tile.resize((256, 256))
+            img.paste(tile, (int(x * 256 - left), int(y * 256 - top)))
+    except Exception:
+        log.warning("could not assemble map tiles", exc_info=True)
+        return None
+    return img
 
 
 # ----------------------------------------------------------------------
@@ -179,6 +296,16 @@ def _project_ring(ring, px):
     return out
 
 
+def _project_line(line, px):
+    out = []
+    for point in line or []:
+        try:
+            out.append(px(float(point[0]), float(point[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
 def _visible(points, width, height):
     if not points:
         return False
@@ -210,29 +337,11 @@ def _dashed(draw, pts, fill, width=2, dash=9, gap=6):
                 left = dash if on else gap
 
 
-def _city(img, px):
-    """Fill and outline the city boundary so the map has context."""
-    draw = ImageDraw.Draw(img)
-    drawn = False
-    for _, ring in _shapes("boundary"):
-        points = _project_ring(ring, px)
-        if len(points) >= 3:
-            draw.polygon(points, fill=CITY + (255,))
-            drawn = True
-    for _, ring in _shapes("boundary"):
-        points = _project_ring(ring, px)
-        if len(points) >= 2 and _visible(points, img.width, img.height):
-            _dashed(draw, points, BOUNDARY, width=3)
-    return drawn
-
-
 def _hazards(img, px):
-    """Translucent flood and landslide shading. Returns the kinds actually drawn."""
+    """Translucent flood and landslide shading, exactly like mapkit.js."""
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    drawn = []
     for name, palette in (("flood", FLOOD), ("landslide", SLIDE)):
-        used = False
         for props, ring in _shapes(name):
             try:
                 severity = min(max(int(props.get("c") or 1), 1), 3)
@@ -241,62 +350,104 @@ def _hazards(img, px):
             points = _project_ring(ring, px)
             if len(points) < 3 or not _visible(points, img.width, img.height):
                 continue
-            # Match mapkit.js: fillOpacity = 0.28 + severity * 0.1
+            # mapkit.js: weight 0, fillOpacity = 0.28 + c * 0.1
             alpha = int(255 * (0.28 + severity * 0.1))
             draw.polygon(points, fill=palette[severity - 1] + (alpha,))
-            used = True
-        if used:
-            drawn.append(name)
-    return Image.alpha_composite(img, overlay), drawn
+    return Image.alpha_composite(img, overlay)
+
+
+def _boundary(img, px):
+    """The dashed city outline (mapkit.js: #5f7083, weight 1.5, dash 4 4)."""
+    draw = ImageDraw.Draw(img)
+    for _, ring in _shapes("boundary"):
+        points = _project_ring(ring, px)
+        if len(points) >= 2 and _visible(points, img.width, img.height):
+            _dashed(draw, points, BOUNDARY + (255,), width=3, dash=8, gap=8)
 
 
 def _faults(img, px):
-    """Small red dots, like the fault markers on the hazard map page."""
+    """Tiny red dots, like the circleMarkers on the hazard map page."""
     draw = ImageDraw.Draw(img)
-    drawn = False
     for lat, lon in _fault_points():
         x, y = px(lat, lon)
         if -4 <= x <= img.width + 4 and -4 <= y <= img.height + 4:
-            draw.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(255, 255, 255))
-            draw.ellipse([x - 2, y - 2, x + 2, y + 2], fill=FAULT)
-            drawn = True
-    return drawn
+            draw.ellipse([x - 3, y - 3, x + 3, y + 3], fill=FAULT + (230,))
 
 
 # ----------------------------------------------------------------------
-# Route and labels
+# Routes, pins and labels
 # ----------------------------------------------------------------------
-def _route(img, px, origin, best):
-    """Draw the route line, start marker and center marker."""
-    draw = ImageDraw.Draw(img)
-    geom = (best or {}).get("geometry") or []
+def _line_points(route, px):
     pts = []
-    for p in geom:
+    for p in (route or {}).get("geometry") or []:
         try:
             pts.append(px(float(p[0]), float(p[1])))
         except (TypeError, ValueError, IndexError):
             continue
+    return pts
 
+
+def _routes(img, px, origin, best, alt_routes):
+    """Alternative routes first (grey, dashed), then the selected one."""
+    draw = ImageDraw.Draw(img)
+    for route in alt_routes or []:
+        if best and route is best:
+            continue
+        pts = _line_points(route, px)
+        if len(pts) >= 2:
+            _dashed(draw, pts, ROUTE_ALT + (154,), width=int(3 * S), dash=int(7 * S), gap=int(7 * S))
+
+    pts = _line_points(best, px)
     center = (best or {}).get("center") or {}
     if len(pts) < 2 and center.get("lat") is not None and center.get("lon") is not None:
         pts = [px(float(origin[0]), float(origin[1])),
                px(float(center["lat"]), float(center["lon"]))]
+    if len(pts) < 2:
+        return
 
-    if len(pts) >= 2:
-        draw.line(pts, fill=(255, 255, 255), width=16, joint="curve")
-        draw.line(pts, fill=ROUTE, width=9, joint="curve")
+    estimated = (best or {}).get("geometry_type") != "road"
+    draw.line(pts, fill=(255, 255, 255, 230), width=int(8 * S), joint="curve")
+    if estimated:
+        _dashed(draw, pts, ROUTE + (242,), width=int(4.5 * S),
+                dash=int(7 * S), gap=int(7 * S))
+    else:
+        draw.line(pts, fill=ROUTE + (242,), width=int(4.5 * S), joint="curve")
 
-    start = pts[0] if pts else px(float(origin[0]), float(origin[1]))
-    end = pts[-1] if len(pts) >= 2 else None
-    for point, color, size in ((start, START, 10), (end, CENTER, 12)):
-        if point is None:
-            continue
-        x, y = point
-        r = size + 5
-        draw.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255),
-                     outline=(186, 192, 188), width=2)
-        draw.ellipse([x - size, y - size, x + size, y + size], fill=color)
-    return start, end
+
+def _you(img, xy):
+    """The website's `.you` dot: red centre, white border, soft red halo."""
+    x, y = xy
+    draw = ImageDraw.Draw(img)
+    for radius, color in ((18 * S, START + (64,)), (12 * S, (255, 255, 255, 255)),
+                          (9 * S, START + (255,))):
+        draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=color)
+
+
+def _house(draw, cx, cy, size, cut):
+    """The white home glyph inside a center pin."""
+    h = size / 2.0
+    draw.polygon([(cx, cy - h), (cx + h * 1.15, cy + h * 0.1), (cx - h * 1.15, cy + h * 0.1)],
+                 fill=(255, 255, 255, 255))
+    draw.rectangle([cx - h * 0.78, cy + h * 0.05, cx + h * 0.78, cy + h], fill=(255, 255, 255, 255))
+    draw.rectangle([cx - h * 0.24, cy + h * 0.45, cx + h * 0.24, cy + h], fill=cut)
+
+
+def _pin(img, xy, color, recommended):
+    """The website's `.pin`: status colour, white border, green halo if recommended."""
+    x, y = xy
+    draw = ImageDraw.Draw(img)
+    if recommended:
+        r = 20 * S
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=OPEN + (89,))   # rgb(35 118 96 / 35%)
+    r = 16 * S
+    draw.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 255))
+    r = 13 * S
+    draw.ellipse([x - r, y - r, x + r, y + r], fill=color + (255,))
+    _house(draw, x, y - 1 * S, 13 * S, color + (255,))
+
+
+def _center_color(status):
+    return {"open": OPEN, "full": FULL, "unavailable": CLOSED}.get(status or "", OTHER)
 
 
 def _font(size):
@@ -304,6 +455,15 @@ def _font(size):
         return ImageFont.load_default(size=size)
     except TypeError:                 # older Pillow
         return ImageFont.load_default()
+
+
+def _bold(size):
+    for name in ("arialbd.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return _font(size)
 
 
 def _fit(draw, text, font, max_width):
@@ -315,32 +475,43 @@ def _fit(draw, text, font, max_width):
     return text + "..."
 
 
-def _chip(draw, xy, lines, font, width, height, fg=INK, pad=8, gap=2, draw_box=True):
-    lines = [str(line) for line in lines if str(line).strip()]
-    if not lines:
+def _tag(draw, xy, parts, width, height, align="left", paint=True):
+    """A `.maptag` label: white rounded box, soft shadow, navy text.
+
+    parts is [(text, font, colour), ...] - one entry per line. With paint=False
+    the box is measured only, so a label can be placed relative to its size.
+    """
+    parts = [(str(t), f, c) for t, f, c in parts if str(t).strip()]
+    if not parts:
         return None
-    widths = [draw.textlength(line, font=font) for line in lines]
-    asc, desc = font.getmetrics()
-    line_h = asc + desc + gap
-    box_w = int(max(widths) + 2 * pad)
-    box_h = int(line_h * len(lines) + 2 * pad - gap)
-    x = max(4, min(int(xy[0]), width - box_w - 4))
-    y = max(4, min(int(xy[1]), height - box_h - 4))
-    if draw_box:
-        draw.rounded_rectangle([x, y, x + box_w, y + box_h], radius=6,
-                               fill=(255, 255, 255), outline=(205, 210, 206), width=2)
-        for i, line in enumerate(lines):
-            draw.text((x + pad, y + pad + i * line_h), line, font=font, fill=fg)
+    widths = [draw.textlength(t, font=font) for t, font, _ in parts]
+    line_h = max(font.getmetrics()[0] + font.getmetrics()[1] for _, font, _ in parts) + 3
+    pad_x, pad_y = 11, 8
+    box_w = int(max(widths) + 2 * pad_x)
+    box_h = int(line_h * len(parts) + 2 * pad_y - 3)
+    x, y = int(xy[0]), int(xy[1])
+    if align == "center":
+        x -= box_w // 2
+    elif align == "right":
+        x -= box_w
+    x = max(6, min(x, width - box_w - 6))
+    y = max(6, min(y, height - box_h - 6))
+
+    if paint:
+        draw.rounded_rectangle([x + 2, y + 4, x + box_w + 2, y + box_h + 4],
+                               radius=11, fill=NAVY + (46,))              # --shadow
+        draw.rounded_rectangle([x, y, x + box_w, y + box_h], radius=11,
+                               fill=(255, 255, 255, 255))
+        ty = y + pad_y
+        for text, font, color in parts:
+            draw.text((x + pad_x, ty), text, font=font, fill=color + (255,))
+            ty += line_h
     return x, y, box_w, box_h
 
 
-def _decorate(img, px, used, faults, city, origin, best, zoom, width, height):
-    """Draw title, markers' labels, legend, north arrow, scale bar and note."""
+def _labels(img, px, origin, best, width, height):
+    """Title tag, marker tooltips and the OpenStreetMap attribution."""
     draw = ImageDraw.Draw(img)
-    label_font = _font(24)
-    small = _font(20)
-    tiny = _font(16)
-
     center = (best or {}).get("center") or {}
     geom = (best or {}).get("geometry") or []
     start = px(float(geom[0][0]), float(geom[0][1])) if geom else px(float(origin[0]), float(origin[1]))
@@ -353,111 +524,83 @@ def _decorate(img, px, used, faults, city, origin, best, zoom, width, height):
     elif center.get("lat") is not None and center.get("lon") is not None:
         end = px(float(center["lat"]), float(center["lon"]))
 
-    name = str(center.get("name") or "Evacuation center")
-    duration = (best or {}).get("duration_min")
-    distance = (best or {}).get("distance_km")
-    title = ["Evacuation route", f"to {_fit(draw, name, label_font, 560)}"]
-    if duration is not None and distance is not None:
-        title.append(f"{float(duration):.0f} min walk  ·  {float(distance):.1f} km")
-    _chip(draw, (18, 18), title, label_font, width, height, fg=INK)
+    # Title chip, styled like a .maptag
+    title = [("Evacuation route", _bold(23), NAVY)]
+    try:
+        title.append((f"{float((best or {}).get('duration_min') or 0):.0f} min walk  ·  "
+                      f"{float((best or {}).get('distance_km') or 0):.1f} km", _font(20), SLATE))
+    except (TypeError, ValueError):
+        pass
+    _tag(draw, (18, 18), title, width, height)
 
-    # Marker labels, kept inside the canvas and away from each other where possible.
+    # "Your location" tooltip, below the red dot (mapkit: direction bottom)
+    name_font, small = _bold(21), _font(19)
     if start:
-        _chip(draw, (start[0] + 24, start[1] - 18), ["You start"], small, width, height, fg=START)
-    if end:
-        lines = ["Evacuation center", _fit(draw, name, small, 360)]
-        box = _chip(draw, (0, 0), lines, small, width, height, fg=CENTER, draw_box=False)
+        label = _fit(draw, "Your location", name_font, width * 0.5)
+        parts = [(label, name_font, NAVY)]
+        box = _tag(draw, (0, 0), parts, width, height, align="center", paint=False)
         if box:
-            box_w, box_h = box[2], box[3]
-            x = end[0] - box_w - 24 if end[0] > width * 0.55 else end[0] + 24
-            y = end[1] - box_h - 16
-            _chip(draw, (x, y), lines, small, width, height, fg=CENTER)
+            _tag(draw, (start[0], start[1] + 11 * S), parts, width, height, align="center")
 
-    # North arrow
-    nx, ny = width - 62, 62
-    draw.ellipse([nx - 32, ny - 32, nx + 32, ny + 32], fill=(255, 255, 255),
-                 outline=(205, 210, 206), width=2)
-    draw.polygon([(nx, ny - 19), (nx - 9, ny + 8), (nx, ny + 2)], fill=INK)
-    draw.polygon([(nx, ny - 19), (nx + 9, ny + 8), (nx, ny + 2)], fill=(150, 160, 172))
-    draw.text((nx - 6, ny + 10), "N", font=tiny, fill=INK)
-
-    # Legend and scale bar
-    rows = [("route", "Walking route"), ("start", "You start"), ("center", "Evacuation center")]
-    if "flood" in used:
-        rows.append(("flood", "Flood-prone area"))
-    if "landslide" in used:
-        rows.append(("slide", "Landslide-prone area"))
-    if faults:
-        rows.append(("fault", "Active fault"))
-    if city:
-        rows.append(("boundary", "City boundary"))
-    box_w, row_h = 300, 27
-    box_h = 20 + len(rows) * row_h + 44
-    bx, by = 20, height - box_h - 20
-    draw.rounded_rectangle([bx, by, bx + box_w, by + box_h], radius=8,
-                           fill=(255, 255, 255), outline=(205, 210, 206), width=2)
-    ty = by + 14
-    for kind, text in rows:
-        if kind == "route":
-            draw.line([bx + 16, ty + 9, bx + 44, ty + 9], fill=ROUTE, width=6)
-        elif kind == "start":
-            draw.ellipse([bx + 23, ty + 2, bx + 37, ty + 16], fill=START)
-        elif kind == "center":
-            draw.ellipse([bx + 22, ty + 1, bx + 38, ty + 17], fill=CENTER)
-        elif kind == "flood":
-            draw.rectangle([bx + 18, ty + 2, bx + 42, ty + 16], fill=FLOOD[1])
-        elif kind == "slide":
-            draw.rectangle([bx + 18, ty + 2, bx + 42, ty + 16], fill=SLIDE[1])
-        elif kind == "fault":
-            draw.ellipse([bx + 24, ty + 3, bx + 34, ty + 13], fill=FAULT)
+    # Center tooltip, above the pin (mapkit: <b>name</b><br>spaces shown)
+    if end:
+        name = _fit(draw, center.get("name") or "Evacuation center", name_font, width * 0.45)
+        spaces = center.get("spaces")
+        if str(center.get("status") or "open") == "open" and spaces is not None:
+            detail = f"{spaces} spaces shown"
         else:
-            _dashed(draw, [(bx + 16, ty + 9), (bx + 44, ty + 9)], BOUNDARY, width=3)
-        draw.text((bx + 54, ty), text, font=tiny, fill=MUTED)
-        ty += row_h
+            detail = str(center.get("status") or "unknown").upper()
+        detail = _fit(draw, detail, small, width * 0.45)
+        parts = [(name, name_font, NAVY), (detail, small, SLATE)]
+        box = _tag(draw, (0, 0), parts, width, height, align="center", paint=False)
+        if box:
+            _tag(draw, (end[0], end[1] - 12 * S - box[3]), parts, width, height, align="center")
 
-    lat0 = float(origin[0])
-    metres_per_px = 156543.03392 * math.cos(math.radians(lat0)) / (2 ** zoom)
-    metres = 5000
-    for candidate in (5000, 2000, 1000, 500, 200, 100, 50):
-        if candidate / metres_per_px <= 180:
-            metres = candidate
-            break
-    bar_px = max(metres / metres_per_px, 40)
-    text = f"{metres / 1000:g} km" if metres >= 1000 else f"{metres:g} m"
-    sy = by + box_h - 38
-    draw.line([bx + 18, sy, bx + 18 + bar_px, sy], fill=INK, width=4)
-    draw.line([bx + 18, sy - 7, bx + 18, sy + 7], fill=INK, width=4)
-    draw.line([bx + 18 + bar_px, sy - 7, bx + 18 + bar_px, sy + 7], fill=INK, width=4)
-    draw.text((bx + 30 + bar_px, sy - 12), text, font=tiny, fill=INK)
-
-    # Source note. No tiles are used, so no OpenStreetMap attribution is needed.
-    note = "Static hazard map  ·  Lilikas na ga?"
-    w = int(draw.textlength(note, font=tiny) + 22)
-    draw.rounded_rectangle([width - w - 20, height - 54, width - 20, height - 20], radius=6,
-                           fill=(255, 255, 255), outline=(205, 210, 206), width=2)
-    draw.text((width - w - 9, height - 45), note, font=tiny, fill=MUTED)
+    # Leaflet attribution, required by OSM's tile policy
+    text = "© OpenStreetMap contributors"
+    font = _font(18)
+    tw = int(draw.textlength(text, font=font))
+    bx, by = width - tw - 30, height - 40
+    draw.rounded_rectangle([bx, by, bx + tw + 18, by + 28], radius=5,
+                           fill=(255, 255, 255, 204))
+    draw.text((bx + 9, by + 5), text, font=font, fill=(51, 51, 51, 255))
 
 
 # ----------------------------------------------------------------------
 # Entry point
 # ----------------------------------------------------------------------
-def render(origin, best=None, width=W, height=H):
-    """JPEG bytes for the static hazard map, or None if it could not be drawn."""
+def render(origin, best=None, alt_routes=None, width=W, height=H):
+    """JPEG bytes for the map, or None if it could not be drawn."""
     try:
         pts = _points(origin, best)
         zoom = _zoom_for(pts, width, height)
-        px, _, _ = _projector(pts, zoom, width, height)
+        px, left, top = _projector(pts, zoom, width, height)
 
-        img = Image.new("RGBA", (width, height), PAPER + (255,))
-        city = _city(img, px)
-        img, used = _hazards(img, px)
-        faults = _faults(img, px)
-        _route(img, px, origin, best)
-        _decorate(img, px, used, faults, city, origin, best, zoom, width, height)
+        streets = _streets(zoom, left, top, width, height)
+        img = (streets.convert("RGBA") if streets is not None
+               else Image.new("RGBA", (width, height), MAPBG + (255,)))
+        img = _hazards(img, px)
+
+        # Everything with transparency goes on one overlay, then composites once,
+        # so halos, shadows and dashes keep their alpha on paper.
+        ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        _boundary(ov, px)
+        _faults(ov, px)
+        _routes(ov, px, origin, best, alt_routes)
+        _you(ov, px(float(origin[0]), float(origin[1])))
+        end = _line_points(best, px)
+        center = (best or {}).get("center") or {}
+        if len(end) >= 2:
+            _pin(ov, end[-1], _center_color(center.get("status")), bool((best or {}).get("recommended")))
+        elif center.get("lat") is not None and center.get("lon") is not None:
+            _pin(ov, px(float(center["lat"]), float(center["lon"])),
+                 _center_color(center.get("status")), bool((best or {}).get("recommended")))
+        _labels(ov, px, origin, best, width, height)
+        img = Image.alpha_composite(img, ov)
 
         out = io.BytesIO()
-        img.convert("RGB").save(out, "JPEG", quality=88, optimize=True)
+        img.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
         return out.getvalue()
     except Exception:
-        log.warning("static hazard map failed", exc_info=True)
+        log.warning("plan map failed", exc_info=True)
         return None
