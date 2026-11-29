@@ -1,20 +1,27 @@
+import re
+
 from conftest import POBLACION
 
 
-def test_plan_pdf_download(client, monkeypatch):
-    """The Preparedness page must always get a PDF, even without map tiles."""
-    monkeypatch.setenv("MAP_TILES", "off")
+def _pages(data):
+    """Count page objects without counting the /Pages tree node."""
+    return len(re.findall(rb"/Type\s*/Page(?!s)", data))
+
+
+def test_plan_pdf_download(client):
+    """The Preparedness page gets one concise page with the static hazard map."""
     r = client.get(f"/api/plan.pdf?lat={POBLACION[0]}&lon={POBLACION[1]}&label=Poblacion")
     assert r.status_code == 200
     assert r.mimetype == "application/pdf"
     assert r.data.startswith(b"%PDF-")
     assert len(r.data) > 5000
-    assert r.data.count(b"/Type /Page") >= 2
+    assert _pages(r.data) == 1
+    assert b"/Subtype /Image" in r.data
     assert r.headers["Content-Disposition"].startswith("attachment")
     assert "lilikas-evacuation-plan" in r.headers["Content-Disposition"]
 
 
-def test_plan_pdf_uses_default_location(client, monkeypatch):
-    monkeypatch.setenv("MAP_TILES", "off")
+def test_plan_pdf_uses_default_location(client):
     r = client.get("/api/plan.pdf")
     assert r.status_code == 200 and r.data.startswith(b"%PDF-")
+    assert _pages(r.data) == 1

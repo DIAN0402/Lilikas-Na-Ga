@@ -20,7 +20,7 @@ Lilikas-Na-Ga/
 │   ├── hazard.py  batangas_risk.py  centers.py  routing.py  alerts.py  geo.py  build_layers.py
 │   ├── data/           hazard maps (geo/), map layers (layers/), guides + starting centers (stores/), lilikas.db
 │   ├── tests/          pytest suite (no network needed)
-│   └── .env.example
+│   └── .env            local settings (optional, git-ignored)
 └── frontend/           the website (plain HTML/CSS/JS, no build step)
     ├── index.html      public home        info.html        Overview/Map/Alerts/Preparedness info pages
     ├── login.html  signup.html
@@ -42,7 +42,6 @@ The UI follows the Figma file **“Lilikas na Ga?”** (Raleway + Lora, maroon/r
 
 ```bash
 cd backend
-cp .env.example .env            # optional: add AI_API_KEY, BAGYO_API_KEY, ADMIN_KEY
 pip install -r requirements.txt
 python app.py                   # prints the admin key and whether the AI is on
 ```
@@ -95,11 +94,11 @@ What the AI may do, and the guard rails around it:
 On the website, Assist also works with no signal: reports are kept in an on-device outbox and sent (once, thanks to a `client_id`) when the connection returns, and the guide library is cached for the “Do this now” cards.
 
 ## Evacuation plan PDF and SMS/email alerts
-The Preparedness page has a **Download plan PDF** card. The backend builds a two-page A4 plan on demand:
-the recommended evacuation center, a 1400x900 street map with the same OpenStreetMap tiles and flood/landslide
-shading as the hazard map page, the walking route, the household checklist, emergency numbers and notes.
-The map is cached under `backend/data/tiles` (git-ignored). If the tile server cannot be reached, the PDF still
-downloads with a schematic route map; set `MAP_TILES=off` to force that fallback.
+The Preparedness page has a **Download plan PDF** card. The backend builds a one-page A4 plan on demand:
+the recommended evacuation center, a static hazard map with the walking route, flood/landslide shading,
+start and evacuation-center markers, a short "before you leave" checklist, and emergency numbers.
+The map is drawn from the local hazard layers in `backend/data/layers`, so no map tiles or network requests
+are needed.
 
 Residents can save contacts for **SMS or email** alerts on **Alerts -> Set up alert contacts**
 (`alert-preferences.html`). Only two kinds of feed items are ever sent:
@@ -112,7 +111,7 @@ Delivery is deduplicated per alert/contact/channel; a failed send is retried up 
 The background check runs every `ALERT_DISPATCH_INTERVAL` seconds (default 60) when the backend is started with
 `python app.py`.
 
-To turn delivery on, add one of these groups to `backend/.env` (see `backend/.env.example`), then restart:
+To turn delivery on, add one of these groups to `backend/.env`, then restart:
 
 | Channel | Settings |
 |---|---|
@@ -138,7 +137,7 @@ configured, the contact form still saves contacts and the test button explains w
 | `POST /api/assist/draft-report`, `POST /api/assist/report`, `POST /api/assist/explain` | Draft, submit, explain |
 | `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PUT /api/me/preferences` | Optional accounts (Bearer token) |
 | `GET /layers/<name>.json` | Light map layers for the website |
-| `GET /api/plan.pdf?lat&lon&label` | Two-page evacuation plan PDF (map, route, checklist, numbers) |
+| `GET /api/plan.pdf?lat&lon&label` | One-page evacuation plan PDF (static hazard map, route, emergency numbers) |
 | `GET /api/alert-delivery/status` | Which SMS/email channels are configured (no secrets) |
 | `GET/POST /api/me/alert-contacts`, `DELETE /api/me/alert-contacts/<id>`, `POST /api/me/alert-contacts/<id>/test` | Manage the signed-in resident's alert contacts |
 | `GET /api/me/alert-deliveries` | Recent automated SMS/email attempts for the signed-in resident |

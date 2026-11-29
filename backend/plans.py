@@ -1,8 +1,8 @@
 """Download the household evacuation plan as a PDF.
 
-The PDF combines the recommended evacuation center, a static street map with
-the walking route and hazard shading, the household checklist, emergency
-numbers and notes. It is generated on demand and never stored on disk.
+The one-page PDF combines the recommended evacuation center, a static hazard
+map with the walking route, a short before-you-leave checklist and emergency
+numbers. It is generated on demand and never stored on disk.
 
 Route:
     GET /api/plan.pdf?lat=&lon=&label=
@@ -29,7 +29,7 @@ PHT = timezone(timedelta(hours=8))
 PH_BOX = (4.0, 22.0, 116.0, 128.0)       # lat_min, lat_max, lon_min, lon_max
 DEFAULT_ORIGIN = (13.7565, 121.0583, "Batangas City")
 PDF_TTL = 120                             # seconds; the same place/user gets the cached document
-MAP_TTL = 900                             # seconds; tiles change slowly
+MAP_TTL = 900                             # seconds; the same place/center reuses the rendered map
 
 _lock = threading.Lock()
 _pdfs = {}                                # key -> (time, PDF bytes)
@@ -70,7 +70,7 @@ def _origin_for(payload, user):
 
 
 def _map_for(lat, lon, label, best):
-    """Render the street map once per place/center, then reuse it for a few minutes."""
+    """Render the static hazard map once per place/center, then reuse it for a few minutes."""
     center = (best or {}).get("center") or {}
     key = (round(lat, 4), round(lon, 4), center.get("id"), center.get("lat"), center.get("lon"))
     now = time.time()
@@ -107,7 +107,6 @@ def make_pdf(user, lat, lon, label):
         plan = {"routes": [], "message": "A route could not be planned right now."}
 
     best = _best(plan)
-    checklist = ((user or {}).get("preferences") or {}).get("checklist") or []
     map_image = _map_for(lat, lon, label, best)
 
     try:
@@ -116,8 +115,7 @@ def make_pdf(user, lat, lon, label):
         raise RuntimeError("PDF generation is not installed on the server. Run: pip install fpdf2") from exc
 
     data = plan_pdf.build(user=user, origin=(lat, lon, label), plan=plan,
-                          map_image=map_image, checklist_ids=checklist,
-                          generated=datetime.now(PHT))
+                          map_image=map_image, generated=datetime.now(PHT))
     return data, plan
 
 
@@ -130,8 +128,7 @@ def init_app(app):
     def api_plan_pdf():
         user = auth.current_user()
         lat, lon, label = _origin_for(request.args, user)
-        checklist = tuple(((user or {}).get("preferences") or {}).get("checklist") or [])
-        key = (round(lat, 5), round(lon, 5), (user or {}).get("id"), checklist)
+        key = (round(lat, 5), round(lon, 5), (user or {}).get("id"))
 
         now = time.time()
         with _lock:

@@ -1,28 +1,16 @@
-"""Render the route map used by the evacuation-plan PDF.
+"""Render the static hazard map used by the evacuation-plan PDF.
 
-The picture mirrors the hazard map page as closely as a server-side image can:
-OpenStreetMap streets, the city's flood / landslide shading, the boundary,
-active faults, the walking route, and start / evacuation-center markers,
-with a legend, scale bar and north arrow.
+The picture is drawn entirely from the same local hazard layers as the hazard
+map page: the city boundary, flood and landslide shading, active faults, the
+walking route, and start / evacuation-center markers. No map tiles or network
+requests are used, so the plan works offline and always uses the same data.
 
-Tiles are cached under backend/data/tiles, so a neighbourhood is downloaded
-once and later PDFs need no network. If the tile server cannot be reached
-(or MAP_TILES=off), a schematic street-less map is drawn instead: a plan is
-always produced.
-
-Settings (environment variables / backend/.env):
-    MAP_TILES        on|off (default on). off skips OpenStreetMap entirely.
-    MAP_TILES_URL    tile template (default the standard OSM tile server)
-    MAP_USER_AGENT   a contactable user agent, required by OSM's tile policy
+The legend, scale bar and north arrow make the map readable on paper.
 """
 import io
 import json
 import logging
 import math
-import os
-import time
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -30,13 +18,10 @@ import settings
 
 log = logging.getLogger(__name__)
 
-W, H = 1400, 900                 # rendered pixels; printed across A4 at ~200 dpi
-TILE = 256
+W, H = 1400, 1000                # rendered pixels; printed across A4 at ~200 dpi
 MIN_ZOOM, MAX_ZOOM = 13, 17
+DEFAULT_ZOOM = 14                # used when there is no route to frame
 PAD = 110                        # pixels kept free around the route
-TILE_TIMEOUT = 8
-MAX_TILES = 80
-CACHE_DIR = settings.DATA_DIR / "tiles"
 
 # Same palette as frontend/assets/js/mapkit.js.
 FLOOD = ((158, 197, 234), (79, 143, 208), (31, 90, 166))
@@ -48,33 +33,17 @@ START = (35, 118, 96)
 CENTER = (122, 23, 23)
 INK = (11, 37, 69)
 MUTED = (95, 112, 131)
-PAPER = (245, 242, 236)
+PAPER = (246, 243, 237)
+CITY = (237, 242, 236)
 
-_off_until = 0.0                 # after a failed tile attempt, skip tiles for a few minutes
 _layers = {}                     # name -> (file stamp, parsed data)
-
-
-# ----------------------------------------------------------------------
-# Settings
-# ----------------------------------------------------------------------
-def tiles_enabled():
-    return os.environ.get("MAP_TILES", "on").strip().lower() not in ("off", "0", "false", "no")
-
-
-def _tile_url():
-    return os.environ.get("MAP_TILES_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png").strip()
-
-
-def _user_agent():
-    return (os.environ.get("MAP_USER_AGENT", "").strip()
-            or "LilikasNaGa/1.0 (Batangas City emergency preparedness project)")
 
 
 # ----------------------------------------------------------------------
 # Web Mercator
 # ----------------------------------------------------------------------
 def _world(lat, lon, zoom):
-    scale = TILE * (2 ** zoom)
+    scale = 256 * (2 ** zoom)
     x = (lon + 180.0) / 360.0 * scale
     s = math.sin(math.radians(lat))
     y = (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * scale
@@ -99,6 +68,8 @@ def _points(origin, best):
 
 
 def _zoom_for(pts, width, height):
+    if len(pts) < 2:
+        return DEFAULT_ZOOM
     for zoom in range(MAX_ZOOM, MIN_ZOOM - 1, -1):
         xy = [_world(lat, lon, zoom) for lat, lon in pts]
         span_x = max(p[0] for p in xy) - min(p[0] for p in xy)
@@ -119,64 +90,6 @@ def _projector(pts, zoom, width, height):
         return x - left, y - top
 
     return px, left, top
-
-
-# ----------------------------------------------------------------------
-# Tiles (cached on disk)
-# ----------------------------------------------------------------------
-def _tile(zoom, x, y):
-    """PNG bytes for one tile, from the disk cache or the tile server."""
-    path = CACHE_DIR / str(zoom) / str(x) / f"{y}.png"
-    try:
-        if path.is_file():
-            return path.read_bytes()
-    except OSError:
-        pass
-
-    url = _tile_url().format(z=zoom, x=x, y=y)
-    req = urllib.request.Request(url, headers={
-        "User-Agent": _user_agent(),
-        "Accept": "image/png,image/*;q=0.8",
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=TILE_TIMEOUT) as resp:
-            data = resp.read()
-    except Exception:
-        return None
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return None
-
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{y}.part")
-        tmp.write_bytes(data)
-        tmp.replace(path)
-    except OSError:
-        pass
-    return data
-
-
-def _base(zoom, left, top, width, height):
-    """Compose the tile mosaic, or None if any tile is missing."""
-    x0, x1 = math.floor(left / TILE), math.floor((left + width - 1) / TILE)
-    y0, y1 = math.floor(top / TILE), math.floor((top + height - 1) / TILE)
-    jobs = [(zoom, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
-    if not jobs or len(jobs) > MAX_TILES:
-        return None
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        blobs = list(pool.map(lambda job: _tile(*job), jobs))
-    if any(b is None for b in blobs):
-        return None
-
-    img = Image.new("RGBA", (width, height), (236, 238, 234, 255))
-    for (_, x, y), blob in zip(jobs, blobs):
-        try:
-            tile = Image.open(io.BytesIO(blob)).convert("RGBA")
-        except Exception:
-            return None
-        img.paste(tile, (round(x * TILE - left), round(y * TILE - top)))
-    return img
 
 
 # ----------------------------------------------------------------------
@@ -274,6 +187,45 @@ def _visible(points, width, height):
     return max(xs) > -40 and min(xs) < width + 40 and max(ys) > -40 and min(ys) < height + 40
 
 
+def _dashed(draw, pts, fill, width=2, dash=9, gap=6):
+    on, left = True, dash
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        seg = math.hypot(x2 - x1, y2 - y1)
+        if seg <= 0:
+            continue
+        travelled = 0.0
+        while travelled < seg:
+            step = min(left, seg - travelled)
+            if on:
+                draw.line([
+                    (x1 + (x2 - x1) * travelled / seg,
+                     y1 + (y2 - y1) * travelled / seg),
+                    (x1 + (x2 - x1) * (travelled + step) / seg,
+                     y1 + (y2 - y1) * (travelled + step) / seg),
+                ], fill=fill, width=width)
+            travelled += step
+            left -= step
+            if left <= 0:
+                on = not on
+                left = dash if on else gap
+
+
+def _city(img, px):
+    """Fill and outline the city boundary so the map has context."""
+    draw = ImageDraw.Draw(img)
+    drawn = False
+    for _, ring in _shapes("boundary"):
+        points = _project_ring(ring, px)
+        if len(points) >= 3:
+            draw.polygon(points, fill=CITY + (255,))
+            drawn = True
+    for _, ring in _shapes("boundary"):
+        points = _project_ring(ring, px)
+        if len(points) >= 2 and _visible(points, img.width, img.height):
+            _dashed(draw, points, BOUNDARY, width=3)
+    return drawn
+
+
 def _hazards(img, px):
     """Translucent flood and landslide shading. Returns the kinds actually drawn."""
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
@@ -298,43 +250,17 @@ def _hazards(img, px):
     return Image.alpha_composite(img, overlay), drawn
 
 
-def _dashed(draw, pts, fill, width=2, dash=9, gap=6):
-    on, left = True, dash
-    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
-        seg = math.hypot(x2 - x1, y2 - y1)
-        if seg <= 0:
-            continue
-        travelled = 0.0
-        while travelled < seg:
-            step = min(left, seg - travelled)
-            if on:
-                draw.line([
-                    (x1 + (x2 - x1) * travelled / seg,
-                     y1 + (y2 - y1) * travelled / seg),
-                    (x1 + (x2 - x1) * (travelled + step) / seg,
-                     y1 + (y2 - y1) * (travelled + step) / seg),
-                ], fill=fill, width=width)
-            travelled += step
-            left -= step
-            if left <= 0:
-                on = not on
-                left = dash if on else gap
-
-
-def _boundary(img, px):
-    draw = ImageDraw.Draw(img)
-    for _, ring in _shapes("boundary"):
-        points = _project_ring(ring, px)
-        if len(points) >= 2 and _visible(points, img.width, img.height):
-            _dashed(draw, points, BOUNDARY, width=3)
-
-
 def _faults(img, px):
+    """Small red dots, like the fault markers on the hazard map page."""
     draw = ImageDraw.Draw(img)
+    drawn = False
     for lat, lon in _fault_points():
         x, y = px(lat, lon)
         if -4 <= x <= img.width + 4 and -4 <= y <= img.height + 4:
+            draw.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(255, 255, 255))
             draw.ellipse([x - 2, y - 2, x + 2, y + 2], fill=FAULT)
+            drawn = True
+    return drawn
 
 
 # ----------------------------------------------------------------------
@@ -408,8 +334,8 @@ def _chip(draw, xy, lines, font, width, height, fg=INK, pad=8, gap=2, draw_box=T
     return x, y, box_w, box_h
 
 
-def _decorate(img, px, used, origin, best, zoom, tiles, width, height):
-    """Draw title, markers' labels, legend, north arrow, scale bar and attribution."""
+def _decorate(img, px, used, faults, city, origin, best, zoom, width, height):
+    """Draw title, markers' labels, legend, north arrow, scale bar and note."""
     draw = ImageDraw.Draw(img)
     label_font = _font(24)
     small = _font(20)
@@ -461,7 +387,11 @@ def _decorate(img, px, used, origin, best, zoom, tiles, width, height):
         rows.append(("flood", "Flood-prone area"))
     if "landslide" in used:
         rows.append(("slide", "Landslide-prone area"))
-    box_w, row_h = 292, 27
+    if faults:
+        rows.append(("fault", "Active fault"))
+    if city:
+        rows.append(("boundary", "City boundary"))
+    box_w, row_h = 300, 27
     box_h = 20 + len(rows) * row_h + 44
     bx, by = 20, height - box_h - 20
     draw.rounded_rectangle([bx, by, bx + box_w, by + box_h], radius=8,
@@ -476,8 +406,12 @@ def _decorate(img, px, used, origin, best, zoom, tiles, width, height):
             draw.ellipse([bx + 22, ty + 1, bx + 38, ty + 17], fill=CENTER)
         elif kind == "flood":
             draw.rectangle([bx + 18, ty + 2, bx + 42, ty + 16], fill=FLOOD[1])
-        else:
+        elif kind == "slide":
             draw.rectangle([bx + 18, ty + 2, bx + 42, ty + 16], fill=SLIDE[1])
+        elif kind == "fault":
+            draw.ellipse([bx + 24, ty + 3, bx + 34, ty + 13], fill=FAULT)
+        else:
+            _dashed(draw, [(bx + 16, ty + 9), (bx + 44, ty + 9)], BOUNDARY, width=3)
         draw.text((bx + 54, ty), text, font=tiny, fill=MUTED)
         ty += row_h
 
@@ -496,8 +430,8 @@ def _decorate(img, px, used, origin, best, zoom, tiles, width, height):
     draw.line([bx + 18 + bar_px, sy - 7, bx + 18 + bar_px, sy + 7], fill=INK, width=4)
     draw.text((bx + 30 + bar_px, sy - 12), text, font=tiny, fill=INK)
 
-    # Attribution, required by the OpenStreetMap tile licence.
-    note = "Map data © OpenStreetMap contributors" if tiles else "Schematic map · OpenStreetMap tiles unavailable"
+    # Source note. No tiles are used, so no OpenStreetMap attribution is needed.
+    note = "Static hazard map  ·  Lilikas na ga?"
     w = int(draw.textlength(note, font=tiny) + 22)
     draw.rounded_rectangle([width - w - 20, height - 54, width - 20, height - 20], radius=6,
                            fill=(255, 255, 255), outline=(205, 210, 206), width=2)
@@ -505,50 +439,25 @@ def _decorate(img, px, used, origin, best, zoom, tiles, width, height):
 
 
 # ----------------------------------------------------------------------
-# Fallback background
-# ----------------------------------------------------------------------
-def _schematic(width, height):
-    img = Image.new("RGBA", (width, height), PAPER + (255,))
-    draw = ImageDraw.Draw(img)
-    for x in range(0, width, 70):
-        draw.line([(x, 0), (x, height)], fill=(231, 226, 217, 255), width=1)
-    for y in range(0, height, 70):
-        draw.line([(0, y), (width, y)], fill=(231, 226, 217, 255), width=1)
-    draw.text((24, 118), "Street tiles could not be loaded - this is a schematic route.",
-              font=_font(20), fill=MUTED)
-    return img
-
-
-# ----------------------------------------------------------------------
 # Entry point
 # ----------------------------------------------------------------------
 def render(origin, best=None, width=W, height=H):
-    """JPEG bytes for the route map, or None if the image could not be drawn at all."""
-    global _off_until
+    """JPEG bytes for the static hazard map, or None if it could not be drawn."""
     try:
         pts = _points(origin, best)
         zoom = _zoom_for(pts, width, height)
-        px, left, top = _projector(pts, zoom, width, height)
+        px, _, _ = _projector(pts, zoom, width, height)
 
-        img = None
-        tiles = False
-        if tiles_enabled() and time.time() >= _off_until:
-            img = _base(zoom, left, top, width, height)
-            tiles = img is not None
-            if img is None:
-                _off_until = time.time() + 300
-        if img is None:
-            img = _schematic(width, height)
-
+        img = Image.new("RGBA", (width, height), PAPER + (255,))
+        city = _city(img, px)
         img, used = _hazards(img, px)
-        _boundary(img, px)
-        _faults(img, px)
+        faults = _faults(img, px)
         _route(img, px, origin, best)
-        _decorate(img, px, used, origin, best, zoom, tiles, width, height)
+        _decorate(img, px, used, faults, city, origin, best, zoom, width, height)
 
         out = io.BytesIO()
-        img.convert("RGB").save(out, "JPEG", quality=86, optimize=True)
+        img.convert("RGB").save(out, "JPEG", quality=88, optimize=True)
         return out.getvalue()
     except Exception:
-        log.warning("static route map failed", exc_info=True)
+        log.warning("static hazard map failed", exc_info=True)
         return None
