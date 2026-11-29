@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Residents & staff · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <div class="work">
+    <header class="top" id="top"></header>
+    <main class="content">
+      <div class="intro"><div><h1>Residents &amp; staff</h1><p>See how many people signed up in each barangay and choose which staff can post alerts.</p></div><div class="actions" id="actions"></div></div>
+      <section class="grid g4" id="kpis"></section>
+      <section class="split left">
+        <div class="card"><div class="card-head"><h2 class="card-title">Residents by barangay</h2></div>
+          <p class="muted serif" style="margin:0;font-size:13px">Counts only. The admin site never shows residents' names or contacts.</p>
+          <div id="bybrgy" style="display:flex;flex-direction:column;gap:14px"></div></div>
+        <div class="card flush"><div class="card-head"><h2 class="card-title">Staff accounts</h2></div>
+          <div id="stable"></div>
+          <div class="note" style="margin-top:14px"><i data-icon="shield"></i>City admins and alert officers can always publish. Turn on Post alerts for barangay staff who should. Every alert shows who posted it.</div></div>
+      </section>
+    </main>
+    <footer class="foot"></footer>
+  </div>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/staff.js"></script>
+</body>
+</html>

@@ -125,7 +125,7 @@ def _fail(msg, cooldown=True):
             _down_until = time.time() + 60
 
 
-def chat_json(system, user, max_tokens=600):
+def chat_json(system, user, max_tokens=600, extra=None):
     """Ask the model and return its JSON answer as a dict. Raises ModelError on any problem."""
     if not enabled():
         raise ModelError("AI is switched off or has no key")
@@ -136,6 +136,13 @@ def chat_json(system, user, max_tokens=600):
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     if CFG.reasoning > 0:
         body["reasoning_budget"] = CFG.reasoning
+    if "gpt-oss" in CFG.model:              # OpenAI's open reasoning models (e.g. on Groq): think briefly, leave room to answer
+        body["reasoning_effort"] = "low"
+        body["max_tokens"] += 512
+    tools_tried = bool(extra)
+    if extra:                               # e.g. Groq's built-in web search for gpt-oss models
+        body.update(extra)
+        body["max_tokens"] += 1500
     with _LOCK:
         STATUS["calls"] += 1
     try:
@@ -145,11 +152,19 @@ def chat_json(system, user, max_tokens=600):
             if exc.code == 400 and "reasoning_budget" in body:      # this server does not know that setting
                 body.pop("reasoning_budget")
                 data = _post(body)
+            elif tools_tried and exc.code in (400, 403, 413, 422, 429):   # web search not allowed or too big: answer without it
+                for k in extra:
+                    body.pop(k, None)
+                body["model"] = CFG.model
+                data = _post(body)
             else:
                 raise
         msg = data["choices"][0]["message"]
         # some reasoning models put the answer only in reasoning_content when content is empty
-        obj = extract_json(msg.get("content") or "") or extract_json(msg.get("reasoning_content") or "")
+        content = re.sub(r"【[^】]*】", "", msg.get("content") or "")      # drop web-search citation marks
+        obj = extract_json(content) or extract_json(msg.get("reasoning_content") or "")
+        if obj is not None and (msg.get("executed_tools") or "【" in (msg.get("content") or "")):
+            obj["_searched_web"] = True
         if obj is None:
             _fail("the model did not return JSON", cooldown=False)
             raise ModelError("the model did not return JSON")

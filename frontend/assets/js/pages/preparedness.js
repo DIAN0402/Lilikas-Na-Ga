@@ -30,28 +30,24 @@ function save() {
   LNG.store.set("checklist", list);
   if (LNG.user()) LNG.api("/api/me/preferences", { method: "PUT", body: { checklist: list } }).then(d => LNG.setUser(d.user)).catch(() => {});
 }
+// ---- emergency hotlines (assets/js/hotlines.js): grouped, each number taps to call
+const HOT = window.LNG_HOTLINES || { groups: [] };
+const hotBox = $("#hotlines");
+if (hotBox) hotBox.innerHTML = HOT.groups.map(g => `<p class="contact-group">${esc(g.title)}</p>` + g.items.map(h =>
+  `<div class="contact"><div><b>${esc(h.name)}</b><br><small class="muted">${esc(h.note)}</small></div>
+    <a class="tel" href="${window.LNG_TEL(h.number)}" aria-label="Call ${esc(h.name)}, ${esc(h.number)}">${icon("phone")}${esc(h.number)}</a></div>`).join("")).join("")
+  + (HOT.source ? `<p class="contact-src">Numbers from the ${esc(HOT.source)}. Landlines use area code 043.</p>` : "");
 $("#print").onclick = () => window.print();
 $("#dl").onclick = () => {
   const l = LNG.loc();
   const text = [`LILIKAS NA GA? HOUSEHOLD SAFETY PLAN`, `Area: ${l.label}`, `Printed: ${new Date().toLocaleString()}`, ``,
     `CHECKLIST`, ...TASKS.map(([id, , t, s]) => `[${done.has(id) ? "x" : " "}] ${t} — ${s}`), ``,
-    `EMERGENCY CONTACTS`, `National emergency hotline: 911`, `Batangas City disaster office (CDRRMO): ____________`, `Barangay assistance desk: ____________`,
+    `EMERGENCY CONTACTS`, `National emergency hotline: 911`,
+    ...HOT.groups.flatMap(g => g.items.map(h => `${h.name}: ${h.number}`)), `Barangay hall: ____________`,
     `Household meeting point: ____________`, ``, `This plan is a planning aid. Always follow official instructions.`].join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = "lilikas-household-checklist.txt"; a.click();
 };
 $("#faq").innerHTML = FAQ.map(([q, a], i) => `<details ${i ? "" : "open"} style="margin-bottom:10px"><summary class="quote" style="cursor:pointer">“${esc(q)}”</summary><p class="muted serif" style="font-size:12.5px;margin:0 0 6px">${esc(a)}</p></details>`).join("");
 
-// ---- share location (consent first)
-function syncShare() {
-  const l = LNG.loc();
-  $("#share-loc").innerHTML = `${icon("pin")} ${l.source === "device" ? "Device location" : "Manual selection"}: ${esc(l.label)}`;
-  const granted = l.source === "device";
-  $("#perm").textContent = granted ? "Device location used" : "Permission not granted";
-  $("#perm").parentElement.className = "badge " + (granted ? "ok" : "warn");
-}
-$("#consent").onchange = e => { const b = $("#create-msg"); if (e.target.checked) { b.removeAttribute("aria-disabled"); b.textContent = "Create message"; } else { b.setAttribute("aria-disabled", "true"); b.textContent = "Create message · Consent required"; } };
-$("#create-msg").onclick = e => { if (!$("#consent").checked) { e.preventDefault(); LNG.toast("Tick the consent box first."); } };
-$("#use-device").onclick = () => { location.href = "location.html?next=preparedness.html%23share"; };
-LNG.on("location", syncShare);
-syncShare(); renderTasks();
+renderTasks();
 })();

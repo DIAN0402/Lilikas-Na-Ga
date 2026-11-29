@@ -2,10 +2,14 @@
    Figma: "Overview · Assist panel", "Overview · Assist sending report", and the six "Assist · ... · Mobile web" frames.
 
    What it does
-   - Shows guides PICKED for the person's situation (the AI only orders guides from a fixed library; it never writes advice).
+   - Guides picked for the person's situation are shown on the Overview page ("Picked for you") and inside chat answers,
+     so the panel itself no longer repeats them.
    - Turns a spoken or typed report ("Baha na po, hanggang tuhod") into a draft the person checks, with a 5-second
      cancellable countdown before sending.
    - With no signal, saves the report on this device and sends it when the connection comes back.
+   - "Ask Lilikas": a chat (typed or spoken) that answers from this site's facts and the guide library, offers to send
+     a report when someone describes a hazard, and points to 911 in an emergency. Spoken questions get a spoken answer; typed ones only if "Read answers aloud" is on.
+   - The mic keeps listening until the person pauses for a few seconds or taps the mic again.
    Open it from any element with  data-assist-open . Pages can call  LilikasAssist.setLocation(lat, lon). */
 (() => {
 "use strict";
@@ -17,9 +21,10 @@ const EV_ICON = { flood: "waves", landslide: "mountain", rain: "rain", advisory:
 const QUICK = [["Report flood", "report flood"], ["I need rescue", "I need rescue, trapped"], ["Road blocked", "road blocked by landslide"]];
 
 const S = {
-  open: false, view: "home", ctx: null, ctxState: "idle", wake: false, lang: store.get("voiceLang", "fil-PH"),
+  open: false, view: "home", ctx: null, ctxState: "idle", wake: false, lang: "fil-PH",   // Filipino recogniser: also understands English and Taglish; falls back to en-PH where missing
   contacts: store.get("contacts", []), interim: "", draft: null, left: 5, paused: false, editing: null, err: null,
   sent: null, openCard: null, msg: null, queue: store.get("outbox", []), ai: null,
+  chat: [], chatBusy: false, speak: store.get("speak", false), micMode: "report",
 };
 const here = () => { const l = LNG.loc(); return { lat: l.lat, lon: l.lon, label: l.label }; };
 
@@ -95,7 +100,22 @@ button.la-chip:hover{background:#ffffff22}
 .la-spin{width:16px;height:16px;border-radius:50%;border:2px solid #ffffff33;border-top-color:var(--coral-l);animation:la-s 0.8s linear infinite;display:inline-block;vertical-align:-3px}
 @keyframes la-s{to{transform:rotate(360deg)}}
 .la-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.la-foot{padding:10px 18px 14px;border-top:1px solid #ffffff14;background:#0e0709}
 .la-backdrop{position:fixed;inset:0;background:#0e070955;z-index:4999;display:none}.la-backdrop.on{display:block}
+.la-ask{border:1px solid #ff5a5a44;background:linear-gradient(135deg,#4a1216,#2a0e13);border-radius:16px;padding:14px;margin-bottom:12px}
+.la-ask b{color:#fff;font-size:14px;display:block}.la-ask small{color:var(--mute);font-family:var(--serif);font-size:11.5px;display:block;margin:2px 0 10px}
+.la-ask .la-type{margin:0}.la-mini{width:40px;height:40px;border-radius:10px;border:0;background:#ffffff1a;color:#fff;display:grid;place-items:center;flex:none}
+.la-mini.live{background:var(--red);animation:la-p 1.2s infinite}.la-mini .ic{width:18px;height:18px}
+.la-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.la-chat{display:flex;flex-direction:column;gap:10px;padding-bottom:8px}
+.la-b{max-width:88%;border-radius:14px;padding:10px 12px;font-size:13.5px;line-height:1.5;white-space:pre-wrap}
+.la-b.me{align-self:flex-end;background:var(--red);color:#fff;border-bottom-right-radius:4px}
+.la-b.bot{align-self:flex-start;background:#ffffff12;border:1px solid #ffffff1f;color:#fff;border-bottom-left-radius:4px}
+.la-b.bot .src{display:block;margin-top:6px;font-size:10.5px;color:var(--mute);font-family:var(--serif);white-space:normal}
+.la-bx{align-self:stretch}.la-bx .la-guide{margin-bottom:6px}
+.la-compose{position:sticky;bottom:-28px;background:linear-gradient(180deg,transparent,#0e0709 30%);padding:12px 0 6px;display:flex;gap:6px;align-items:center}
+.la-compose input{flex:1;min-width:0;border-radius:10px;border:1px solid #ffffff2b;background:#00000066;color:#fff;padding:11px 12px}
+.la-typing{align-self:flex-start;color:var(--mute);font-size:12px;display:flex;gap:8px;align-items:center}
 @media(max-width:900px){.la{width:100vw}}
 @media(prefers-reduced-motion:reduce){.la{transition:none}.la-dot.on,.la-mic.live,.la-wave i{animation:none}}`;
 const style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
@@ -103,12 +123,19 @@ const style = document.createElement("style"); style.textContent = css; document
 // ---------------------------------------------------------------- shell
 const root = document.createElement("aside");
 root.className = "la"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Lilikas Assist");
-root.innerHTML = `<div class="la-scroll" id="la-body"></div><div class="la-sr" aria-live="polite" id="la-live"></div>`;
+root.innerHTML = `<div class="la-scroll" id="la-body"></div><div class="la-foot" id="la-foot" hidden></div><div class="la-sr" aria-live="polite" id="la-live"></div>`;
 const backdrop = document.createElement("div"); backdrop.className = "la-backdrop";
 const mount = () => document.body.append(backdrop, root);
 document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);
 const $ = s => root.querySelector(s);
-const body = () => $("#la-body");
+// the voice-language note sits at the very bottom of the panel on the home and chat screens
+function updateFoot() {
+  const f = $("#la-foot"); if (!f) return;
+  const show = S.view === "home" || S.view === "chat";
+  f.hidden = !show; if (!show) return;
+  f.innerHTML = FOOT(!!SR || CAN_RECORD);
+}
+const body = () => { updateFoot(); return $("#la-body"); };
 const say = t => { const l = $("#la-live"); if (l) l.textContent = t; };
 const aiChip = () => S.ai == null ? `<span class="la-ai wait" title="Checking the AI…"><i></i>AI…</span>`
   : S.ai.ok ? `<span class="la-ai on" title="${esc(S.ai.model || "")}"><i></i>AI on</span>`
@@ -117,6 +144,7 @@ const head = (act = "close", back) => `<div class="la-head">${back ? `<button cl
   <div class="la-title">${icon("sparkle")} Lilikas Assist ${aiChip()}</div><button class="la-x" data-act="${act}" aria-label="Close">${icon("x")}</button></div>`;
 const call911 = (big, text = "Life in danger? Call 911 now.") => `<a class="la-911 ${big ? "big" : ""}" href="tel:911">${icon("phone")} ${text}</a>`;
 
+const FOOT = supported => `<p class="la-fine" style="margin:0">${supported ? "Lilikas understands and answers in Filipino, English or Taglish automatically. Voice uses your browser’s speech service; in Chrome and Edge the audio may be processed by Google or Microsoft." : "Voice is not supported in this browser. Type instead; Lilikas understands Filipino, English and Taglish."}</p>`;
 // ---------------------------------------------------------------- is the AI connected? (one real call, cached a minute on the server)
 let aiAt = 0;
 async function checkAI(force) {
@@ -189,27 +217,27 @@ function renderCtx() {
 // ---------------------------------------------------------------- home
 function renderHome() {
   S.view = "home"; clearInterval(cdTimer);
-  const supported = !!SR, notice = S.msg; S.msg = null;
+  const supported = !!SR || CAN_RECORD, notice = S.msg; S.msg = null;
   body().innerHTML = `${head()}
   ${aiNote()}
   ${S.queue.length ? `<div class="la-queued"><span>${icon("wifiOff")} ${S.queue.length} report${S.queue.length > 1 ? "s" : ""} waiting for signal</span><button class="la-link" data-act="flush">Try again</button></div>` : ""}
   <div class="la-card la-wake"><span class="la-dot ${S.wake ? "on" : ""}" id="la-dot"></span>
     <div class="tx"><b>Listening for “Hey Lilikas”</b><small id="la-wake-sub">${supported ? (S.wake ? "Only while this tab is open" : "Off. Turn on to use your voice hands-free") : "Not supported in this browser"}</small></div>
     <label class="switch"><input type="checkbox" id="la-wake" ${S.wake ? "checked" : ""} ${supported ? "" : "disabled"} aria-label="Listen for Hey Lilikas"><i></i></label></div>
+  <div class="la-ask"><b>${icon("msg")} Ask Lilikas</b><small>Ask about floods, typhoons, your evacuation center or what to prepare. Type or talk.</small>
+    <form class="la-type" id="la-askform"><input id="la-q" maxlength="500" placeholder="Halimbawa: Ano ang dapat kong ihanda?" aria-label="Ask Lilikas">
+      <button type="button" class="la-mini" data-act="chatmic" ${supported ? "" : "disabled"} aria-label="Ask by voice">${icon("mic")}</button><button class="la-btn red">Ask</button></form>
+    ${S.chat.length ? `<button class="la-link" data-act="chat" style="margin-top:8px">Continue your chat (${S.chat.filter(m => m.role === "user").length}) →</button>` : ""}</div>
   <div class="la-card la-voice"><button class="la-mic" data-act="mic" ${supported ? "" : "disabled"} aria-label="Report by voice">${icon("mic")}</button>
     <div><b>Report by voice</b><small>Say “Hey Lilikas, report flood” or tap the mic. We ask before sending.</small></div></div>
   ${notice ? `<div class="la-msg">${esc(notice)}</div>` : ""}
   <form class="la-type" id="la-form"><input id="la-text" maxlength="500" placeholder="Or type what is happening (Filipino or English)" aria-label="Type your report"><button class="la-btn red">Report</button></form>
-  <p class="la-fine">${supported ? `Voice language: <select id="la-lang" aria-label="Voice language"><option value="fil-PH">Filipino / Taglish</option><option value="en-PH">English</option></select>. Voice uses your browser’s speech service; in Chrome and Edge the audio may be processed by Google or Microsoft.` : "Voice is not available in this browser, so type your report instead."}</p>
+
   <hr class="la-hr">
-  <p class="la-loc">${icon("pin")} ${esc(S.ctx && S.ctx.barangay ? `Brgy. ${S.ctx.barangay}, Batangas City` : here().label)} · <button class="la-link" data-act="geo">Use my location</button></p>
-  <div id="la-ctx"></div>
   <details class="la-why" id="la-contacts"><summary>${icon("users")} Family contacts (${S.contacts.length})</summary>
     <p>Saved only on this device. After you send a report, you get a button to text each person.</p>
     ${S.contacts.map((c, i) => `<div class="la-con"><span>${esc(c.name)} · ${esc(c.phone)}</span><button class="la-link" data-act="delcon" data-i="${i}">Remove</button></div>`).join("")}
     <form class="la-add" id="la-conform"><input id="la-cn" placeholder="Name" maxlength="40" aria-label="Contact name"><input id="la-cp" placeholder="Mobile number" maxlength="20" inputmode="tel" aria-label="Contact number"><button class="la-btn">Add</button></form></details>`;
-  const sel = $("#la-lang"); if (sel) sel.value = S.lang;
-  renderCtx();
 }
 
 async function showGuides(topic) {
@@ -245,17 +273,22 @@ function needSetup(then) { if (store.get("voiceSetup", false)) return then(); re
 
 // ---------------------------------------------------------------- voice
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let wakeRec = null, capRec = null, wakeFails = 0, busy = false;
+const NO_RESTART_UA = /^((?!chrome|chromium|crios|edg|android).)*safari/i.test(navigator.userAgent);
+let filUnsupported = store.get("filRecUnsupported", false);
+// the language the browser listens in; Filipino falls back to English (Philippines) where the browser has no Filipino
+const recLang = () => (S.lang === "fil-PH" && filUnsupported) ? "en-PH" : S.lang;
+let wakeRec = null, capRec = null, wakeFails = 0, busy = false, wakeRestart = false;
 // "Hey Lilikas" as browsers often write it: "hey lilikas", "hi lili kas", "lilicas", "lily cas", or just "lilikas"
 const WAKE_RE = /\b(?:(?:hey|hi|hay|ei|ey|ok|okay)\s+)?(?:li+\s?l[iy]+\s?[ck]+[ae]?[sz]?|lily\s*(?:kas|cas|cus|kaz))\b[,.\s]*(.*)$/;
 const norm = t => t.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 function voiceError(code) {
   return { "not-allowed": "The microphone is blocked. Allow it in your browser settings, or type your report.",
-    "service-not-allowed": "Speech recognition is not allowed here. Type your report instead.",
+    "service-not-allowed": NO_RESTART_UA ? "Safari needs Dictation turned on for voice: System Settings › Keyboard › Dictation, then allow Speech Recognition for Safari. Or open the site in Chrome, or type instead."
+      : "This browser does not allow speech recognition. Open the site in Chrome or Edge, or type instead.",
     "no-speech": "I did not hear anything. Tap the mic and try again, or type your report.",
     "audio-capture": "No microphone was found. Type your report instead.",
     "network": "Speech recognition needs internet. Type your report instead; it will be saved if you have no signal.",
-    "language-not-supported": "That voice language is not supported here. Try English or type your report." }[code] || "Voice did not work. Type your report instead.";
+    "language-not-supported": "That voice language is not supported here. Try English or type your report." }[code] || (/\s/.test(code || "") ? code.charAt(0).toUpperCase() + code.slice(1) + ". You can type instead." : "Voice did not work. Type your report instead.");
 }
 function setWake(on) {
   S.wake = !!on && !!SR; store.set("wake", S.wake);
@@ -263,11 +296,12 @@ function setWake(on) {
   if (dot) dot.classList.toggle("on", S.wake);
   if (sub) sub.textContent = S.wake ? "Only while this tab is open" : "Off. Turn on to use your voice hands-free";
   if (box) box.checked = S.wake;
+  wakeRestart = false;
   if (S.wake) startWake(); else stopWake();
 }
 function startWake() {
   if (!SR || wakeRec || busy || !S.wake) return;
-  const r = new SR(); r.lang = S.lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  const r = new SR(); r.lang = recLang(); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
   let fired = false;
   r.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -277,45 +311,369 @@ function startWake() {
       if (m && !fired) { fired = true; wakeFails = 0; try { r.stop(); } catch {} wakeHeard(m[1] || ""); return; }
     }
   };
-  r.onerror = e => { if (["not-allowed", "service-not-allowed", "network"].includes(e.error)) { S.msg = voiceError(e.error); setWake(false); if (S.view === "home") renderHome(); } };
-  r.onend = () => { wakeRec = null; if (S.wake && !busy && !fired && ++wakeFails < 40) setTimeout(startWake, 400); };
+  r.onerror = e => {
+    if (!["not-allowed", "service-not-allowed", "network"].includes(e.error)) return;
+    // a restart the browser refused (Safari needs a tap each time): stop quietly instead of showing an error
+    if (wakeRestart && e.error !== "network") { const auto = wakeRestart === "auto"; stopWake(); S.wake = false; if (!auto) store.set("wake", false); if (auto) { if (S.view === "home" && S.open) renderHome(); return; } if (S.view === "home") { S.msg = "“Hey Lilikas” stopped after a pause in this browser. Tap the mic to talk, or use Chrome for hands-free listening."; renderHome(); } return; }
+    S.msg = voiceError(e.error); setWake(false); if (S.view === "home") renderHome();
+  };
+  r.onend = () => { wakeRec = null; if (S.wake && !busy && !fired && ++wakeFails < 40) setTimeout(() => { wakeRestart = true; startWake(); }, 400); };
   try { r.start(); wakeRec = r; } catch { wakeRec = null; }
 }
 function stopWake() { const r = wakeRec; wakeRec = null; if (r) { r.onend = null; try { r.stop(); } catch {} } }
-function wakeHeard(rest) { open(); rest = rest.replace(/^(?:please|po)\b\s*/, "").trim(); if (rest.length > 3) reportFrom("Hey Lilikas, " + rest); else listen(); }
+const REPORT_RE = /\b(report|i-?report|ireport|mag-?report|rescue|saklolo|baha|flood|landslide|guho|sunog|fire)\b/;
+function wakeHeard(rest) {
+  open(); rest = rest.replace(/^(?:please|po)\b\s*/, "").trim();
+  if (rest.length <= 3) return listen("chat");
+  if (REPORT_RE.test(rest.toLowerCase())) return reportFrom("Hey Lilikas, " + rest);
+  sendChat(rest, true);
+}
+// Keep listening while the person talks: stop only after a pause, when they tap the mic, or after a minute.
+// Browsers end a recognition session on their own after short silences, so it is restarted until one of those happens.
+const SILENCE_MS = 2800, FIRST_MS = 9000, MAX_MS = 60000;
+let capStop = null, capKill = null;
+const FATAL = ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported", "network"];
+// Safari keeps a continuous session open by itself and refuses restarts without a tap, so it is never restarted
+const NO_RESTART = /^((?!chrome|chromium|crios|edg|android).)*safari/i.test(navigator.userAgent);
 function capture() {
   return new Promise((resolve, reject) => {
-    const r = new SR(); capRec = r; r.lang = S.lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-    let final = "", err = "";
-    r.onresult = e => {
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) final += t + " "; else interim += t; }
-      S.interim = (final + interim).trim(); const p = $("#la-interim"); if (p) p.textContent = S.interim ? `“${S.interim}”` : "…";
+    let final = "", interim = "", err = "", done = false, timer = null;
+    const started = Date.now();
+    const show = () => { S.interim = (final + " " + interim).trim(); const p = $("#la-interim"); if (p) p.textContent = S.interim ? `“${S.interim}”` : "…"; };
+    const end = () => { done = true; clearTimeout(timer); clearTimeout(maxTimer); capStop = capKill = null; const r = capRec; capRec = null; if (r) { r.onend = null; try { r.stop(); } catch {} } };
+    const finish = () => { if (done) return; end(); const t = (final + " " + interim).replace(/\s+/g, " ").trim(); t ? resolve(t) : reject(new Error(err || "no-speech")); };
+    const arm = ms => { clearTimeout(timer); timer = setTimeout(finish, ms); };
+    capStop = finish;
+    capKill = () => { if (!done) end(); };
+    let rounds = 0;
+    const begin = () => {
+      const first = rounds++ === 0;
+      const r = new SR(); capRec = r; r.lang = recLang(); r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+      r.onresult = e => {
+        interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) final += t + " "; else interim += t; }
+        show(); arm(SILENCE_MS);
+      };
+      r.onerror = e => {
+        if (e.error === "no-speech" || e.error === "aborted") return;
+        // this browser cannot recognise Filipino: listen again in English (Philippines), which also catches Taglish
+        if (first && !final && r.lang !== "en-PH" && ["language-not-supported", "service-not-allowed", "bad-grammar"].includes(e.error)) {
+          filUnsupported = true; store.set("filRecUnsupported", true); r.onend = null;
+          const p = $("#la-interim"); if (p) p.textContent = "Filipino voice typing is not available in this browser, listening in English…";
+          setTimeout(() => { if (!done) begin(); }, 250); return;
+        }
+        // Safari (and some browsers) refuse a restart that was not started by a tap: that is not a real failure,
+        // it only means this listening session is over, so keep what was heard
+        if (!first && (e.error === "service-not-allowed" || e.error === "not-allowed")) { finish(); return; }
+        err = e.error; if (FATAL.includes(e.error)) finish();
+      };
+      r.onend = () => {                       // the browser stopped by itself: keep what was heard and listen again
+        if (done) return;
+        if (interim) { final += interim + " "; interim = ""; }
+        if (!NO_RESTART && Date.now() - started < MAX_MS && !FATAL.includes(err)) { try { begin(); } catch { finish(); } } else finish();
+      };
+      try { r.start(); } catch (e) { if (first && !final) { end(); reject(e); } else finish(); }
     };
-    r.onerror = e => { err = e.error; };
-    r.onend = () => { capRec = null; final.trim() ? resolve(final.trim()) : reject(new Error(err || "no-speech")); };
-    try { r.start(); } catch (e) { capRec = null; reject(e); }
+    const maxTimer = setTimeout(finish, MAX_MS);
+    arm(FIRST_MS); begin();
   });
+}
+
+// ---- recorded voice → Whisper on the server (best for Tagalog / Taglish, works in every browser)
+// Records until the person pauses (about 3 s of quiet after talking), they tap the mic, or a minute passes.
+const CAN_RECORD = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+let recStop = null, recKill = null, serverSttOff = false;
+function captureRecorded() {
+  return new Promise(async (resolve, reject) => {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { return reject(new Error(e && e.name === "NotAllowedError" ? "not-allowed" : "audio-capture")); }
+    const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+    const mime = types.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+    let rec;
+    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined); }
+    catch { stream.getTracks().forEach(t => t.stop()); return reject(new Error("audio-capture")); }
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = AC ? new AC() : null, an = ctx ? ctx.createAnalyser() : null;
+    if (ctx) { an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); }
+    const buf = new Uint8Array(1024);
+    const started = Date.now();
+    let heard = !ctx, lastLoud = Date.now(), done = false, cancelled = false, floor = 0.008;
+    const el = () => $("#la-interim");
+    const cleanup = () => { clearInterval(tick); stream.getTracks().forEach(t => t.stop()); try { ctx && ctx.close(); } catch { /* closed */ } recStop = recKill = null; };
+    const stop = () => { if (done) return; done = true; try { rec.stop(); } catch { cleanup(); reject(new Error("no-speech")); } };
+    recStop = () => { heard = heard || chunks.length > 0; stop(); };
+    recKill = () => { cancelled = true; stop(); };
+    const tick = setInterval(() => {
+      const t = Date.now() - started;
+      if (t > MAX_MS) return stop();
+      if (!an) return;
+      an.getByteTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) { const x = (buf[i] - 128) / 128; sum += x * x; }
+      const rms = Math.sqrt(sum / buf.length);
+      if (t < 350) { floor = Math.max(floor, rms); return; }                 // room noise in the first moment
+      floor = floor * 0.995 + Math.min(rms, floor * 1.5) * 0.005;           // follow slow changes in room noise
+      if (rms > Math.max(0.025, floor * 2.5)) {
+        lastLoud = Date.now();
+        if (!heard) { heard = true; const p = el(); if (p) p.textContent = "Recording… the words appear when you pause"; }
+      }
+      if (heard && Date.now() - lastLoud > SILENCE_MS) stop();
+      else if (!heard && t > FIRST_MS) stop();
+    }, 100);
+    rec.onstop = async () => {
+      cleanup();
+      if (cancelled) return;
+      if (!heard || !chunks.length) return reject(new Error("no-speech"));
+      const p = el(); if (p) p.textContent = "Writing down what you said…";
+      const fd = new FormData(); fd.append("audio", new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" }), "speech");
+      try {
+        const res = await fetch(LNG.apiUrl("/api/assist/transcribe"), { method: "POST", body: fd });
+        const d = await res.json().catch(() => ({}));
+        if (res.status === 503) { serverSttOff = true; return reject(new Error("server-off")); }
+        if (!res.ok) return reject(new Error(d.error || "network"));
+        if (!d.text) return reject(new Error("no-speech"));
+        S.interim = d.text; const q = el(); if (q) q.textContent = `“${d.text}”`;
+        resolve(d.text);
+      } catch { reject(new Error("network")); }
+    };
+    rec.start(250);
+  });
+}
+// Upload recorded speech to Whisper; resolves with the text ("" when nothing usable came back)
+async function whisperText(blob, ms = 15000) {
+  const fd = new FormData(); fd.append("audio", blob, "speech");
+  const ctl = window.AbortController ? new AbortController() : null;
+  const t = ctl && setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(LNG.apiUrl("/api/assist/transcribe"), { method: "POST", body: fd, signal: ctl ? ctl.signal : undefined });
+    if (res.status === 503) { serverSttOff = true; return ""; }
+    if (!res.ok) return "";
+    const d = await res.json().catch(() => ({}));
+    return String(d.text || "").trim();
+  } catch { return ""; } finally { if (t) clearTimeout(t); }
+}
+// Chrome / Edge: the browser's own voice typing shows the words live while you talk (as before), and the same speech is
+// recorded at the same time. When you finish, Whisper re-writes the recording, which gets Tagalog / Taglish right;
+// if Whisper is unavailable the live text is used as it is.
+async function captureHybrid() {
+  let stream = null, rec = null, killed = false;
+  const chunks = [];
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+    const mime = types.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.start(250);
+  } catch { rec = null; }
+  const stopRec = () => new Promise(res => {
+    if (!rec || rec.state === "inactive") return res();
+    rec.onstop = () => res(); try { rec.stop(); } catch { res(); }
+  });
+  const release = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+  recKill = () => { killed = true; recKill = null; stopRec().then(release); };
+  let live = "";
+  try { live = await capture(); }
+  catch (e) { await stopRec(); release(); recKill = null; throw e; }
+  await stopRec(); release(); recKill = null;
+  if (killed) throw new Error("aborted");
+  if (!rec || !chunks.length || serverSttOff) return live;
+  const p = $("#la-interim"), fine = $(".la-listen .la-fine");
+  if (fine) fine.innerHTML = `<span class="la-spin"></span> Checking the Tagalog words…`;
+  const better = await whisperText(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
+  if (better && better.length >= Math.min(4, live.length)) { S.interim = better; if (p) p.textContent = `“${better}”`; return better; }
+  return live;
 }
 function renderListening() {
   body().innerHTML = `${head("cancelcap")}
     <div class="la-listen"><div class="la-orb"><button class="la-mic live" data-act="stopcap" aria-label="Stop listening">${icon("mic")}</button></div>
-      <h2>Listening</h2><p>Tell us what is happening, for example “report flood”.</p>
+      <h2>Listening</h2><p>${S.micMode === "chat" ? "Ask anything, for example “Saan ang pinakamalapit na evacuation center?”" : "Tell us what is happening, for example “report flood”."}</p>
       <div class="la-wave" aria-hidden="true">${Array.from({ length: 22 }, (_, i) => `<i style="animation-delay:${(i % 7) * .09}s"></i>`).join("")}</div>
       <div class="la-heard"><small>We heard</small><p id="la-interim">…</p></div>
-      <p class="la-fine" style="margin-top:8px">${S.ai && S.ai.ok ? "When you stop talking, Assist translates it and fills in your report." : "When you stop talking, Assist fills in your report."}</p></div>
-    <div class="la-chips" style="justify-content:center">${QUICK.map(([l, v]) => `<button class="la-chip" data-act="quick" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>
+      <p class="la-fine" style="margin-top:8px">Take your time. I wait until you pause for about 3 seconds, or tap the mic when you are done.</p></div>
+    ${S.micMode === "chat" ? "" : `<div class="la-chips" style="justify-content:center">${QUICK.map(([l, v]) => `<button class="la-chip" data-act="quick" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>`}
     <button class="la-btn block" data-act="typeinstead">Type instead</button>`;
 }
-async function listen() {
-  if (!SR || busy) return;
-  busy = true; stopWake(); S.interim = ""; S.view = "listening"; S.msg = null;
-  renderListening(); say("Listening. Say what is happening.");
-  try { const text = await capture(); busy = false; if (S.view === "listening") reportFrom(text); }
-  catch (e) { busy = false; if (S.view === "listening") { S.msg = voiceError(e.message); renderHome(); } }
+async function listen(mode = "report") {
+  if ((!SR && !CAN_RECORD) || busy) return;
+  busy = true; stopWake(); stopSpeaking(); S.interim = ""; S.micMode = mode; S.view = "listening"; S.msg = null;
+  renderListening(); say(mode === "chat" ? "Listening. Ask your question." : "Listening. Say what is happening.");
+  try {
+    // live words (browser) + Whisper clean-up where voice typing exists; Safari/Firefox without it: record → Whisper
+    const text = await (SR ? (CAN_RECORD ? captureHybrid() : capture())
+      : captureRecorded());
+    busy = false;
+    if (S.view === "listening") { if (mode === "chat") sendChat(text, true); else reportFrom(text); }
+  } catch (e) {
+    busy = false;
+    if (S.view === "listening") { if (mode === "chat") { S.chatErr = voiceError(e.message); renderChat(); } else { S.msg = voiceError(e.message); renderHome(); } }
+  }
   if (!busy) setTimeout(startWake, 300);
 }
-function abortCapture() { const r = capRec; if (r) { r.onend = null; try { r.abort(); } catch {} } capRec = null; busy = false; }
+function abortCapture() { if (recKill) recKill(); if (capKill) capKill(); const r = capRec; if (r) { r.onend = null; try { r.abort(); } catch {} } capRec = null; busy = false; }
+
+// ---------------------------------------------------------------- Ask Lilikas (chat)
+const SUGGEST = ["Ano ang panahon dito ngayon?", "Ano ang dapat kong ihanda para sa bagyo?", "Where is my nearest evacuation center?", "What do I do during an earthquake?"];
+function bubble(m, i) {
+  if (m.role === "user") return `<div class="la-b me">${esc(m.content)}</div>`;
+  return `<div class="la-b bot">${esc(m.content)}${m.engine === "rules" ? `<span class="src">Simple answer (the AI is not available). Always follow local officials.</span>` : `<span class="src">${m.weather ? "AI answer. Weather is Open-Meteo model data, not an official PAGASA forecast." : m.web ? "AI answer, checked on the web. For safety decisions, follow local officials." : "AI answer. For safety decisions, follow local officials."}</span>`}</div>
+    <div class="la-bx">${(m.guides || []).map((g, j) => guideCard(g, j, S.openCard === g.id)).join("")}
+      ${m.suggest_report ? `<button class="la-btn white block" data-act="chatreport" data-i="${i}">${icon("send")} Send this as a report</button>` : ""}
+      ${m.emergency ? call911(true) : ""}</div>`;
+}
+function renderChat() {
+  S.view = "chat";
+  const err = S.chatErr; S.chatErr = null;
+  body().innerHTML = `${head("close", "home")}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="la-tag">Ask Lilikas</span>
+      <label class="la-fine" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="la-speak" ${S.speak ? "checked" : ""}> Read answers aloud</label></div>
+    <div class="la-chat" id="la-chat">
+      ${S.chat.length ? S.chat.map(bubble).join("") : `<div class="la-b bot">Kumusta! Ako si Lilikas, your AI assistant. Ask me anything: the weather anywhere, how to prepare, what to do in a flood or quake, or where to go. If someone is in danger, call 911 first.</div>
+        <div class="la-sugg">${SUGGEST.map(q => `<button class="la-chip" data-act="ask" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`}
+      ${S.chatBusy ? `<div class="la-typing"><span class="la-spin"></span> Lilikas is thinking…</div>` : ""}
+      ${err ? `<div class="la-msg">${esc(err)}</div>` : ""}
+    </div>
+    <form class="la-compose" id="la-chatform"><input id="la-cq" maxlength="500" placeholder="Type your question" aria-label="Your question" ${S.chatBusy ? "disabled" : ""}>
+      <button type="button" class="la-mini" data-act="chatmic" ${(SR || CAN_RECORD) && !S.chatBusy ? "" : "disabled"} aria-label="Ask by voice">${icon("mic")}</button>
+      <button class="la-btn red" ${S.chatBusy ? "disabled" : ""}>${icon("send")}</button>
+      ${S.chat.length ? `<button type="button" class="la-mini" data-act="chatclear" aria-label="Start a new chat" title="New chat">${icon("x")}</button>` : ""}</form>`;
+  const sc = root.querySelector(".la-scroll"); sc.scrollTop = sc.scrollHeight;
+  if (!S.chatBusy) setTimeout(() => { const i = $("#la-cq"); if (i && document.activeElement !== i && !SR_LISTENING()) i.focus(); }, 40);
+}
+const SR_LISTENING = () => !!capRec;
+async function sendChat(text, byVoice) {
+  text = String(text || "").trim(); if (!text || S.chatBusy) return;
+  if (!S.open) open();
+  S.chat.push({ role: "user", content: text, voice: !!byVoice });
+  S.chatBusy = true; renderChat();
+  const p = here();
+  try {
+    const d = await api("/api/assist/chat", { method: "POST", timeout: 45000,
+      body: { lat: p.lat, lon: p.lon, messages: S.chat.map(m => ({ role: m.role, content: m.content })) } });
+    S.chat.push({ role: "assistant", content: d.reply, guides: d.guides || [], emergency: d.emergency, suggest_report: d.suggest_report, engine: d.engine, weather: !!d.weather, web: !!d.web, from: text });
+    if (byVoice || S.speak) speak(d.reply, byVoice);
+  } catch (e) {
+    const g = offlineGuides(/baha|flood|tubig/i.test(text) ? "flood" : "other");
+    S.chat.push({ role: "assistant", content: (e.status === 0 ? "I can't reach the server right now. " : e.message + " ") + (g.length ? "These saved guides may help:" : ""),
+      guides: g, emergency: /trap|naipit|nalulunod|drown|saklolo|help me|sugatan|injured|sunog|fire/i.test(text), engine: "rules", from: text });
+  }
+  S.chat = S.chat.slice(-30);
+  S.chatBusy = false; if (S.view === "chat" || S.view === "listening") renderChat();
+}
+// ---- reading answers aloud
+// Browsers have no Filipino voice on most computers, and an English voice reads Filipino badly. An Indonesian voice
+// pronounces Filipino words much more naturally (same vowels, similar spelling), so it is the fallback for Filipino.
+// The text is cleaned first (no bullets, symbols spelled out) and read sentence by sentence, because Chrome cuts off
+// long utterances. "Hey Lilikas" listening pauses while Lilikas talks, so it does not hear itself.
+const NOVELTY = /bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|albert|fred|junior|ralph|kathy|grandma|grandpa|rocko|sandy|shelley|eddy|flo|reed/i;
+let voices = [];
+const loadVoices = () => { try { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; } catch { voices = []; } };
+if (window.speechSynthesis) { loadVoices(); speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged", loadVoices); }
+function pickVoice(fil) {
+  if (!voices.length) loadVoices();
+  const ok = voices.filter(v => !NOVELTY.test(v.name));
+  const by = re => ok.filter(v => re.test(v.lang));
+  const best = list => list.find(v => /google|natural|neural|premium|enhanced|siri/i.test(v.name)) || list[0];
+  if (fil) return best(by(/^(fil|tl)/i)) || best(by(/^id/i)) || best(by(/^ms/i)) || best(by(/^en-PH/i)) || best(by(/^en/i));
+  return best(by(/^en-PH/i)) || ok.find(v => v.name === "Google US English") || best(by(/^en-US/i)) || best(by(/^en/i));
+}
+function speechText(t) {
+  return String(t)
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\(?\b(?:www\.)?[a-z0-9-]+\.(?:gov|dost|com|org|ph)(?:\.[a-z]{2})?\b\)?/gi, "")
+    .replace(/[*_`#>]+/g, "")
+    .replace(/^\s*[-•·]\s*/gm, "")
+    .replace(/(\d)\s*°\s*C\b/g, "$1 degrees")
+    .replace(/(\d)\s*%/g, "$1 percent")
+    .replace(/(\d)\s*km\/h\b/gi, "$1 kilometers per hour")
+    .replace(/(\d)\s*mm\b/g, "$1 millimeters")
+    .replace(/(\d)\s*km\b/g, "$1 kilometers")
+    .replace(/\b911\b/g, "9 1 1")
+    .replace(/\bPAGASA\b/g, "Pag-asa").replace(/\bPHIVOLCS\b/g, "Fivolks").replace(/\bDRRMO\b/g, "D R R M O")
+    .replace(/[‑–—]/g, " ").replace(/\//g, " o ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\bBrgy\.\s*/g, "Barangay ").replace(/\bSt\.\s/g, "Saint ").replace(/\bDr\.\s/g, "Doctor ")
+    .replace(/([:;,])\s*\n+/g, "$1 ").replace(/\n+/g, ". ").replace(/\s+/g, " ").replace(/([.!?:])\s*\./g, "$1").trim();
+}
+// Filipino answers: a real Tagalog voice made on the server (ElevenLabs) when it has a key; otherwise the browser voice
+let audioEl = null, serverVoiceOffUntil = 0;
+// Long answers are split at sentence ends into pieces the server can voice (max ~600 letters each); the next piece is
+// fetched while the current one plays, so there is no gap and nothing is cut off.
+function voiceChunks(clean, max = 600) {
+  const out = [];
+  clean.split(/(?<=[.!?])\s+/).forEach(x => {
+    while (x.length > max) { const cut = x.lastIndexOf(" ", max) > 200 ? x.lastIndexOf(" ", max) : max; out.push(x.slice(0, cut)); x = x.slice(cut).trim(); }
+    const last = out[out.length - 1];
+    if (last && (last + " " + x).length <= max) out[out.length - 1] = last + " " + x; else if (x) out.push(x);
+  });
+  return out.map(x => x.trim()).filter(Boolean);
+}
+let speakRun = 0;
+async function fetchVoice(text) {
+  const res = await fetch(LNG.apiUrl("/api/assist/speak"), { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, lang: "fil" }) });
+  if (!res.ok) { serverVoiceOffUntil = Date.now() + (res.status === 503 ? 300000 : 60000); throw new Error("voice " + res.status); }
+  return URL.createObjectURL(await res.blob());
+}
+async function speakServer(clean, wasWake) {
+  if (Date.now() < serverVoiceOffUntil) return false;
+  const run = ++speakRun, parts = voiceChunks(clean);
+  const done = () => { if (run === speakRun && wasWake && S.wake) setTimeout(startWake, 400); };
+  let next;
+  try { next = fetchVoice(parts[0]); await next; } catch { return false; }
+  stopSpeaking(); speakRun = run;
+  for (let i = 0; i < parts.length; i++) {
+    let url;
+    try { url = await next; } catch { break; }
+    if (run !== speakRun) { URL.revokeObjectURL(url); return true; }
+    next = i + 1 < parts.length ? fetchVoice(parts[i + 1]) : null;
+    if (next) next.catch(() => {});
+    const ok = await new Promise(resolve => {
+      audioEl = new Audio(url);
+      audioEl.onended = () => resolve(true); audioEl.onerror = () => resolve(false);
+      audioEl.play().catch(() => resolve(false));
+    });
+    URL.revokeObjectURL(url); audioEl = null;
+    if (!ok || run !== speakRun) break;
+  }
+  done();
+  return true;
+}
+function speak(text, force) {
+  if ((!S.speak && !force) || !window.speechSynthesis) return;
+  try {
+    stopSpeaking();
+    const clean = speechText(text); if (!clean) return;
+    const filN = (String(text).match(/\b(ang|ng|mga|sa|na|po|ka|mo|ko|kung|para|dito|ito|hindi|lang|ay|at|kapag|ngayon|nasa|ka|kayo|tayo)\b/gi) || []).length;
+    const enN = (String(text).match(/\b(the|and|is|are|you|your|to|of|in|it|with|for)\b/gi) || []).length;
+    const fil = filN >= 3 || (filN >= 2 && filN * 2 >= enN);
+    if (fil && !speak.noServer) {
+      const wasWake0 = S.wake && wakeRec; if (wasWake0) stopWake();
+      speakServer(clean, wasWake0).then(ok => { if (!ok) { speak.noServer = true; try { speak(text, true); } finally { speak.noServer = false; } } });
+      return;
+    }
+    const voice = pickVoice(fil);
+    // sentences end at . ! ? followed by a space (so "28.2" and "1.5" stay whole); short ones are joined so it flows
+    const parts = [];
+    clean.split(/(?<=[.!?])\s+/).forEach(x => { const last = parts[parts.length - 1]; if (last && (last + " " + x).length < 180) parts[parts.length - 1] = last + " " + x; else parts.push(x); });
+    const wasWake = S.wake && wakeRec; if (wasWake) stopWake();
+    parts.map(x => x.trim()).filter(Boolean).forEach((part, i, all) => {
+      const u = new SpeechSynthesisUtterance(part);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = fil ? "fil-PH" : "en-US";
+      u.rate = fil ? 0.95 : 1; u.pitch = 1;
+      if (i === all.length - 1) u.onend = u.onerror = () => { if (wasWake && S.wake) setTimeout(startWake, 400); };
+      speechSynthesis.speak(u);
+    });
+  } catch { /* reading aloud is optional */ }
+}
+function stopSpeaking() {
+  speakRun++;
+  try { window.speechSynthesis && speechSynthesis.cancel(); } catch { /* ignore */ }
+  if (audioEl) { try { audioEl.pause(); } catch { /* ignore */ } audioEl = null; }
+}
+const guessFil = t => (String(t).match(/\b(ang|ng|mga|sa|na|po|ka|mo|ko|kung|para|dito|ito|hindi|lang|ay|at|kapag|ngayon|mo|nasa)\b/gi) || []).length >= 2;
 
 // ---------------------------------------------------------------- draft → countdown → send
 let cdTimer = null;
@@ -490,17 +848,22 @@ root.addEventListener("click", e => {
   const act = el.dataset.act;
   if (act === "close") return close();
   if (act === "home") return renderHome();
-  if (act === "mic") return needSetup(listen);
-  if (act === "setup-ok") { store.set("voiceSetup", true); const f = S.afterSetup || listen; S.afterSetup = null; return f(); }
-  if (act === "stopcap") { try { capRec && capRec.stop(); } catch {} return; }
-  if (act === "cancelcap") { abortCapture(); renderHome(); setTimeout(startWake, 300); return; }
+  if (act === "mic") return needSetup(() => listen("report"));
+  if (act === "chatmic") { if (recStop) { recStop(); return; } if (capRec) { capStop && capStop(); return; } return needSetup(() => listen("chat")); }
+  if (act === "chat") return renderChat();
+  if (act === "ask") return sendChat(el.dataset.q, false);
+  if (act === "chatclear") { stopSpeaking(); S.chat = []; return renderChat(); }
+  if (act === "chatreport") { const m = S.chat[+el.dataset.i]; stopSpeaking(); return reportFrom(m && m.from ? m.from : ""); }
+  if (act === "setup-ok") { store.set("voiceSetup", true); const f = S.afterSetup || (() => listen("report")); S.afterSetup = null; return f(); }
+  if (act === "stopcap") { if (recStop) recStop(); else if (capStop) capStop(); return; }
+  if (act === "cancelcap") { abortCapture(); if (S.micMode === "chat") renderChat(); else renderHome(); setTimeout(startWake, 300); return; }
   if (act === "quick") { abortCapture(); return reportFrom(el.dataset.v); }
   if (act === "typeinstead") { abortCapture(); renderHome(); setTimeout(() => { const i = $("#la-text"); i && i.focus(); }, 30); return; }
   if (act === "geo") { location.href = "location.html?next=" + encodeURIComponent(location.pathname.split("/").pop()); return; }
   if (act === "retry") return loadCtx(false);
   if (act === "flush") return flush(true);
   if (act === "aicheck") { S.ai = null; $$chips(); return checkAI(true); }
-  if (act === "card") { S.openCard = S.openCard === el.dataset.id ? null : el.dataset.id; if (S.view === "home") renderCtx(); return; }
+  if (act === "card") { S.openCard = S.openCard === el.dataset.id ? null : el.dataset.id; if (S.view === "home") renderCtx(); else if (S.view === "chat") renderChat(); return; }
   if (act === "all") return showGuides(el.dataset.topic);
   if (act === "delcon") { S.contacts.splice(+el.dataset.i, 1); store.set("contacts", S.contacts); renderHome(); $("#la-contacts").open = true; return; }
   if (act === "cancel") return cancelDraft();
@@ -518,6 +881,8 @@ root.addEventListener("click", e => {
 root.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id === "la-form") { const t = $("#la-text").value.trim(); if (t) reportFrom(t); }
+  if (e.target.id === "la-askform") { const t = $("#la-q").value.trim(); if (t) sendChat(t, false); else renderChat(); }
+  if (e.target.id === "la-chatform") { const t = $("#la-cq").value.trim(); if (t) sendChat(t, false); }
   if (e.target.id === "la-conform") {
     const name = $("#la-cn").value.trim(), phone = $("#la-cp").value.trim();
     if (!name || !/^\+?[\d\s-]{7,15}$/.test(phone)) { S.msg = "Enter a name and a mobile number (for example 0917 123 4567)."; return renderHome(); }
@@ -526,11 +891,11 @@ root.addEventListener("submit", e => {
 });
 root.addEventListener("change", e => {
   if (e.target.id === "la-wake") { if (e.target.checked && !store.get("voiceSetup", false)) { e.target.checked = false; return renderSetup(() => { renderHome(); setWake(true); }); } setWake(e.target.checked); }
-  if (e.target.id === "la-lang") { S.lang = e.target.value; store.set("voiceLang", S.lang); if (S.wake) { stopWake(); startWake(); } }
+  if (e.target.id === "la-speak") { S.speak = e.target.checked; store.set("speak", S.speak); if (!S.speak) stopSpeaking(); }
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || !S.open) return;
-  if (S.view === "draft") cancelDraft(); else if (S.view === "listening") { abortCapture(); renderHome(); } else close();
+  if (S.view === "draft") cancelDraft(); else if (S.view === "listening") { abortCapture(); if (S.micMode === "chat") renderChat(); else renderHome(); } else close();
 });
 document.addEventListener("click", e => { if (e.target.closest("[data-assist-open]")) { e.preventDefault(); open(); } });
 backdrop.addEventListener("click", () => { if (S.view !== "draft") close(); });
@@ -539,21 +904,22 @@ backdrop.addEventListener("click", () => { if (S.view !== "draft") close(); });
 let pollTimer = null, lastLoc = "";
 function open(view) {
   if (!S.open) { S.open = true; root.classList.add("on"); backdrop.classList.add("on"); }
-  if (view === "mic") return needSetup(listen);
-  if (S.view === "home" || !S.draft) renderHome();
+  if (view === "mic") return needSetup(() => listen("report"));
+  if (view === "chat") return renderChat();
+  if (S.view === "chat") renderChat(); else if (S.view === "home" || !S.draft) renderHome();
   checkAI(false);
-  const key = JSON.stringify(here()); if (key !== lastLoc || !S.ctx) { lastLoc = key; loadCtx(false); }
-  clearInterval(pollTimer); pollTimer = setInterval(() => { if (S.open && S.view === "home") loadCtx(true); }, 60000);
+  cacheGuides();          // the guide library stays on this device for answers with no signal
   setTimeout(() => { const x = root.querySelector(".la-x"); x && x.focus(); }, 260);
 }
 function close() {
   S.open = false; root.classList.remove("on"); backdrop.classList.remove("on"); clearInterval(pollTimer);
   if (S.view === "draft") { clearInterval(cdTimer); S.draft = null; }      // a pending report is cancelled when the panel closes
-  abortCapture(); S.view = "home";
+  abortCapture(); stopSpeaking(); if (S.view !== "chat") S.view = "home";
 }
-function setLocation() { S.ctx = null; if (S.open) loadCtx(false); }
+function setLocation() { S.ctx = null; }
 LNG.on("location", setLocation);
 window.LilikasAssist = { open, close, setLocation };
-if (SR && store.get("wake", false)) { S.wake = true; setTimeout(startWake, 600); }
+// turned on last time: try again quietly (some browsers only allow listening after a tap, then it simply stays off)
+if (SR && store.get("wake", false)) { S.wake = true; setTimeout(() => { wakeRestart = "auto"; startWake(); }, 600); }
 if (new URLSearchParams(location.search).get("assist")) setTimeout(() => open(new URLSearchParams(location.search).get("assist")), 300);
 })();

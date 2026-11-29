@@ -11,9 +11,11 @@ What lives here:
     reports     reports sent by residents through Lilikas Assist
     alerts      earthquake alerts that were picked up, and alerts posted by staff
     centers     evacuation centers with their latest numbers
+    staff       admin site accounts (separate from residents) with a role, and staff_sessions for their log-ins
+    guide_edits staff changes to the safety guides (guides.json stays the starting list; edits and new guides live here)
 
-The hazard maps (data/geo, data/layers) and the safety guides (data/stores/guides.json) stay as files: they are
-reference data that people edit by hand, not data the app writes.
+The hazard maps (data/geo, data/layers) and the starting safety guides (data/stores/guides.json) stay as files.
+Staff edits to guides made on the admin site are saved in guide_edits and laid over the file.
 
 Settings (environment variables / backend/.env):
     DATABASE_URL   postgresql://user:password@host/dbname?sslmode=require   (Neon: project > Connect)
@@ -73,6 +75,30 @@ CREATE TABLE IF NOT EXISTS centers (
     id          TEXT PRIMARY KEY,
     position    INTEGER NOT NULL,              -- keeps the list in the order staff entered it
     data        TEXT NOT NULL                  -- the full center as JSON, with its latest occupied/status
+);
+CREATE TABLE IF NOT EXISTS staff (
+    id          TEXT PRIMARY KEY,
+    email       TEXT NOT NULL UNIQUE,          -- lower-case work email, used to log in to the admin site
+    name        TEXT NOT NULL,
+    role        TEXT NOT NULL,                 -- city_admin | alert_officer | barangay_staff | responder
+    area        TEXT NOT NULL DEFAULT '',      -- e.g. "Wawa" for barangay staff, '' = whole city
+    can_post_alerts INTEGER NOT NULL DEFAULT 0,
+    active      INTEGER NOT NULL DEFAULT 1,
+    password    TEXT NOT NULL,                 -- salt$pbkdf2-sha256, same as residents (auth.hash_password)
+    created     TEXT NOT NULL,
+    last_active TEXT
+);
+CREATE TABLE IF NOT EXISTS staff_sessions (
+    token_hash  TEXT PRIMARY KEY,
+    staff_id    TEXT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    expires     DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS staff_sessions_expires ON staff_sessions(expires);
+CREATE TABLE IF NOT EXISTS guide_edits (
+    id          TEXT PRIMARY KEY,              -- same id as in guides.json (an edit) or a new id (a guide added by staff)
+    data        TEXT NOT NULL,                 -- the full guide as JSON, plus reviewed / reviewed_by
+    deleted     INTEGER NOT NULL DEFAULT 0,
+    updated     TEXT NOT NULL
 );
 """
 

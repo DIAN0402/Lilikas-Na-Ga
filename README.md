@@ -4,7 +4,9 @@ A location-based disaster preparedness, early-warning and evacuation assistance 
 Hazard map, evacuation-center capacity, best-route planner, earthquake/storm/rain alerts, a household preparedness
 checklist and **Lilikas Assist**, an AI-assisted voice/text report panel.
 
-The project is split into two independent parts:
+The project is split into three independent parts: the API, the resident website, and a **separate staff admin
+site**. The two websites share no pages or files; both talk only to the API, and the API checks every staff action.
+
 
 ```
 Lilikas-Na-Ga/
@@ -15,7 +17,9 @@ Lilikas-Na-Ga/
 │   ├── assist.py       Lilikas Assist: guide picking, report drafting, explanations, citizen reports
 │   ├── overview.py     the Overview risk snapshot (/api/overview)
 │   ├── weather.py      rainfall outlook from Open-Meteo, free, no key (/api/weather)
-│   ├── auth.py         optional accounts + saved preferences (stored in the database)
+│   ├── auth.py         optional resident accounts + saved preferences (stored in the database)
+│   ├── staff.py        staff accounts, roles and log-ins for the admin site (separate from residents)
+│   ├── admin_api.py    admin site data: overview numbers, residents per barangay, guide library edits
 │   ├── db.py           the database: one SQLite file, tables created automatically
 │   ├── hazard.py  batangas_risk.py  centers.py  routing.py  alerts.py  geo.py  build_layers.py
 │   ├── data/           hazard maps (geo/), map layers (layers/), guides + starting centers (stores/), lilikas.db
@@ -26,17 +30,27 @@ Lilikas-Na-Ga/
     ├── login.html  signup.html
     ├── overview.html  map.html  alerts.html  preparedness.html
     ├── location.html  route.html  share.html  alert-preferences.html   consent / confirmation screens
-    ├── methodology.html  admin.html (staff)
+    ├── methodology.html
     ├── assets/css      theme.css (design tokens), app.css, pages.css, public.css
     ├── assets/js       config.js (API address), core.js, shell.js, assist.js, mapkit.js, pages/*.js
     ├── assets/img      logo + photos exported from Figma
     ├── assets/vendor   Leaflet 1.9.4 (bundled, so maps work without a CDN)
     └── sw.js           offline support for the website's own files
+admin/                  the STAFF admin site, its own website (plain HTML/CSS/JS, no build step)
+    ├── login.html      staff log in (first run: set up the first city admin with the admin key)
+    ├── index.html      Overview          reports.html   Lilikas Assist reports (verify, assign, notes)
+    ├── alerts.html     publish alerts    centers.html   hazard map + evacuation centers
+    ├── guides.html     guide library     staff.html     residents per barangay + staff accounts
+    ├── settings.html   my account, system status, capacity simulator
+    └── assets/         admin.css, config.js (API address), admin.js, pages/*.js, its own logo and Leaflet copy
 ```
 
 The UI follows the Figma file **“Lilikas na Ga?”** (Raleway + Lora, maroon/red/navy palette, dark sidebar app shell).
 
-## Run it (two terminals)
+## Run it
+
+Easiest on a Mac: double-click `start.command`. It starts the API (5000), the resident site (5173) and the admin
+site (5174). Or by hand, in three terminals:
 
 **1. Backend API** — http://127.0.0.1:5000
 
@@ -58,7 +72,18 @@ Open http://localhost:5173. The website calls the API at the address in `fronten
 (`API_BASE`, default `http://127.0.0.1:5000`). If you serve the website from a different address, add it to
 `CORS_ORIGINS` in `backend/.env`. You can also point one browser at another API with `?api=http://host:port`.
 
-Staff page: http://localhost:5173/admin.html (use the admin key printed by the backend).
+**3. Admin site** — http://localhost:5174
+
+```bash
+cd admin
+python -m http.server 5174
+```
+
+The first time, the admin site shows **Set up the first admin**: paste the admin key printed by the backend, then
+create your city admin account. After that, staff log in with their own email and password, and a city admin adds
+other staff in **Residents & staff**. Roles: City admin (everything), Alert officer (alerts and guides), Barangay
+staff and Responder (reports and centers; Barangay staff can post alerts only if a city admin turns that on).
+If the admin site runs at another address, add it to `ADMIN_ORIGINS` in `backend/.env`.
 
 ### Logo and photos
 The logo and photos come from the Figma file. Put these files in `frontend/assets/img/`:
@@ -109,7 +134,14 @@ On the website, Assist also works with no signal: reports are kept in an on-devi
 | `POST /api/assist/draft-report`, `POST /api/assist/report`, `POST /api/assist/explain` | Draft, submit, explain |
 | `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PUT /api/me/preferences` | Optional accounts (Bearer token) |
 | `GET /layers/<name>.json` | Light map layers for the website |
-| Admin (header `X-Admin-Key`): `POST /api/centers/<id>`, `POST /api/admin/centers`, `DELETE /api/centers/<id>`, `POST /api/sim`, `POST /api/admin/alerts`, `DELETE /api/admin/alerts/<id>`, `GET /api/admin/reports`, `POST /api/admin/reports/<id>`, `GET /api/admin/assist/status`, `GET /api/admin/check` | Staff actions |
+| `GET /api/staff/setup`, `POST /api/staff/setup`, `POST /api/staff/login`, `POST /api/staff/logout`, `GET /api/staff/me`, `POST /api/staff/password` | Staff log-in for the admin site (header `X-Staff-Token`) |
+| Staff (header `X-Staff-Token`): `GET /api/admin/overview`, `GET /api/admin/city-risk`, `GET /api/admin/residents`, `GET /api/admin/reach`, `GET /api/admin/barangays` | Admin site numbers (residents only as counts) |
+| Staff: `GET /api/admin/reports`, `POST /api/admin/reports/<id>` (status, assigned_to, note) | Report queue |
+| Staff: `GET /api/admin/alerts`, `POST /api/admin/alerts`, `POST /api/admin/alerts/<id>/end`, `DELETE /api/admin/alerts/<id>` | Alerts (posting needs the Post alerts permission) |
+| Staff: `POST /api/centers/<id>`, `POST /api/admin/centers`, `DELETE /api/centers/<id>`, `POST /api/sim` | Evacuation centers |
+| Staff: `GET/POST /api/admin/guides`, `PUT/DELETE /api/admin/guides/<id>` | Guide library (Alert officer or City admin) |
+| Staff: `GET /api/admin/staff`, `POST /api/admin/staff`, `PUT /api/admin/staff/<id>` | Staff accounts (changes need City admin) |
+| `X-Admin-Key: <admin key>` | Backup for scripts and tests; acts as a city admin |
 
 ## Database
 Same tables, two ways to run them:
@@ -132,6 +164,9 @@ The backend's first line on start says which one it is using (`Database: Neon / 
 | `reports` | Reports sent through Lilikas Assist |
 | `alerts` | Earthquake alerts picked up and alerts posted by staff |
 | `centers` | Evacuation centers with their latest numbers |
+| `staff` | Admin site accounts: email, name, role, barangay, can post alerts, password **hash** |
+| `staff_sessions` | Staff log-ins (only a hash of each token) |
+| `guide_edits` | Guide library changes made on the admin site (laid over `data/stores/guides.json`) |
 
 - **First run on an empty database:** the starting centers in `data/stores/evacuation_centers.json` are copied in.
   Old `data/stores/reports.json` / `alerts.json` files, if any, are imported once (the files stay as a backup).
@@ -148,8 +183,8 @@ route scoring, the alert sources and the privacy notes.
 ## Not done yet / before real use
 - **Database care.** Neon's free plan has limits (storage, compute hours). Before real use: backups, a plan to delete old reports, and separate Neon branches for testing vs. the live site.
 - Google / Facebook / Mobile OTP sign-in and password reset need those services; the buttons say so.
-- Guides in `guides.json` are draft advice. Have the CDRRMO review them and set `"verified": true`.
+- Guides in `guides.json` are draft advice. Have the CDRRMO review them and mark them Verified in the admin site's Guide library.
 - Evacuation centers are **sample data** and capacity is simulated (`centers.py`).
 - Reports contain location and health details: add a consent notice, limit who can read them, delete old ones.
-- The admin key is one shared key for demos. Use real staff accounts and HTTPS for anything public.
+- Staff log in with their own accounts. Keep the admin key secret (it can create the first admin), and use HTTPS for anything public.
 - Hazard results, routes and alerts are planning aids, not official advisories.

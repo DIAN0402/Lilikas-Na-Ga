@@ -3,10 +3,15 @@
 Run from the backend folder:   python app.py      ->  http://127.0.0.1:5000/api/health
 
 Request flow:  browser (frontend/) --HTTP/JSON--> routes registered here --> business logic --> files in data/
+               browser (admin/)    --HTTP/JSON--> the same API, staff routes need a staff log-in (staff.py)
+
+Two separate websites use this one API: the resident site (frontend/, port 5173) and the staff admin site (admin/,
+port 5174). They share no pages or files; the admin site can only do staff things because the API checks the log-in.
 """
 import settings
 
 settings.load_env_file()   # must run before the modules below read their settings
+settings.use_certifi()     # trusted certificates for HTTPS calls (macOS python.org Python has none)
 
 import hmac
 import os
@@ -15,6 +20,7 @@ import secrets
 from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
+import admin_api
 import ai_client
 import db
 import alerts
@@ -24,17 +30,26 @@ import centers
 import hazard
 import overview
 import routing
+import staff
+import stt
+import tts
 import weather
 
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False
 ADMIN_KEY = os.environ.get("ADMIN_KEY") or secrets.token_urlsafe(6)   # printed at startup if not set
+app.config["LILIKAS_ADMIN_KEY"] = ADMIN_KEY
 ORIGINS = settings.cors_origins()
 
 
+def key_ok():
+    """The request carries the ADMIN_KEY (used to create the first staff account, and by scripts and tests)."""
+    return hmac.compare_digest(request.headers.get("X-Admin-Key", ""), ADMIN_KEY)
+
+
 def need_admin():
-    """True when the request does NOT carry the admin key (staff-only routes return 401 then)."""
-    return not hmac.compare_digest(request.headers.get("X-Admin-Key", ""), ADMIN_KEY)
+    """True when the request is NOT from a logged-in staff member (staff-only routes return 401 then)."""
+    return staff.current() is None
 
 
 # ---- CORS: the frontend runs on its own origin (e.g. http://localhost:5173), so the browser needs these headers.
@@ -44,7 +59,7 @@ def cors(resp):
     if origin and ("*" in ORIGINS or origin in ORIGINS):
         resp.headers["Access-Control-Allow-Origin"] = origin
         resp.headers["Vary"] = "Origin"
-        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Admin-Key"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Admin-Key, X-Staff-Token"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
         resp.headers["Access-Control-Max-Age"] = "600"
     return resp
@@ -97,11 +112,16 @@ def api_admin_check():
 hazard.init_app(app)                                      # /api/assess, /api/locate
 centers.init_app(app, need_admin)                         # /api/centers, /api/sim, admin edits
 routing.init_app(app, centers.snapshot)                   # /api/route
-alerts.init_app(app, need_admin)                          # /api/feed, staff alert posting
-assist.init_app(app, need_admin, hazard.assess, alerts.current_feed, centers.snapshot)    # Lilikas Assist (AI)
+alerts.init_app(app, need_admin, lambda: staff.can("post_alerts"), staff.name)   # /api/feed, staff alert posting
+assist.init_app(app, need_admin, hazard.assess, alerts.current_feed, centers.snapshot, staff.name)  # Lilikas Assist (AI)
 overview.init_app(app, hazard.assess, alerts.current_feed, centers.snapshot)             # /api/overview
 weather.init_app(app, hazard.assess, alerts.current_feed)                                 # /api/weather (Open-Meteo)
-auth.init_app(app)                                        # /api/auth/*, /api/me/preferences (in memory, no DB yet)
+auth.init_app(app)                                        # /api/auth/*, /api/me/preferences (residents)
+tts.init_app(app)                                         # /api/assist/speak (natural Tagalog voice, ElevenLabs)
+stt.init_app(app)                                         # /api/assist/transcribe (Whisper: Tagalog/English/Taglish)
+staff.init_app(app, key_ok)                               # /api/staff/*, /api/admin/staff (admin site log-in)
+admin_api.init_app(app, alerts.current_feed, centers.snapshot,          # /api/admin/overview, residents, guides
+                   lambda lat, lon: overview.build(lat, lon, hazard.assess, alerts.current_feed, centers.snapshot))
 
 if __name__ == "__main__":
     centers.start()
@@ -112,5 +132,11 @@ if __name__ == "__main__":
     print(f"Website origins allowed: {', '.join(ORIGINS)}")
     d = db.describe()
     print("Database: " + (f"Neon / PostgreSQL at {d['where']}" if d["kind"] == "postgresql" else f"SQLite file {d['where']}"))
-    print(f"\nAPI: http://127.0.0.1:{os.environ.get('PORT', 5000)}/api/health   admin key: {ADMIN_KEY}\n")
+    print(f"\nAPI: http://127.0.0.1:{os.environ.get('PORT', 5000)}/api/health   admin key: {ADMIN_KEY}")
+    try:
+        print("Admin site: " + ("no staff accounts yet. Open the admin site and use the admin key above to set up "
+                                "the first city admin." if staff.count() == 0 else f"{staff.count()} staff account(s)."))
+    except Exception as exc:
+        print(f"Admin site: could not read staff accounts ({exc})")
+    print()
     app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", 5000)), debug=False)

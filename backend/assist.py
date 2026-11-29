@@ -214,9 +214,13 @@ def build_situation(lat, lon, assess_fn, feed_fn, centers_fn):
 # Guides: rules rank them, the model (if on) chooses the final order
 # ----------------------------------------------------------------------
 _guides_cache = {"mtime": None, "data": []}
+_edits_cache = {"at": 0.0, "rows": []}
+EDITS_TTL = 30            # seconds: edits made on another server (shared Neon database) show up within this time
+PICKS = {}                # guide id -> how many times Assist showed it since the server started (admin Guide library)
 
 
-def load_guides():
+def file_guides():
+    """The starting list in data/stores/guides.json (re-read when the file changes)."""
     try:
         mtime = GUIDES_PATH.stat().st_mtime
         if _guides_cache["mtime"] != mtime:
@@ -224,6 +228,38 @@ def load_guides():
     except (OSError, ValueError):
         pass
     return _guides_cache["data"]
+
+
+def guide_edits(fresh=False):
+    """Staff edits from the admin site (table guide_edits): {id: (guide or None if deleted, row)}."""
+    if fresh or time.time() - _edits_cache["at"] > EDITS_TTL:
+        try:
+            rows = db.query("SELECT * FROM guide_edits")
+        except Exception:                      # database unreachable: keep using the last edits we saw
+            rows = None
+        if rows is not None:
+            _edits_cache.update(at=time.time(), rows=[(r["id"], db.loads(r["data"], {}), bool(r["deleted"])) for r in rows])
+    return {gid: (None if deleted else data) for gid, data, deleted in _edits_cache["rows"]}
+
+
+def forget_guide_edits():
+    _edits_cache["at"] = 0.0
+
+
+def load_guides():
+    """guides.json with the staff edits laid over it: edited guides replace the file's copy, removed ones are dropped,
+    and guides added on the admin site come after the file's guides."""
+    edits = guide_edits()
+    out = []
+    for gd in file_guides():
+        if gd["id"] in edits:
+            if edits[gd["id"]] is not None:
+                out.append(edits[gd["id"]])
+        else:
+            out.append(gd)
+    seen = {gd["id"] for gd in file_guides()}
+    out += [gd for gid, gd in edits.items() if gd is not None and gid not in seen]
+    return out
 
 
 def fill(text, center):
@@ -302,6 +338,9 @@ def pick_guides(situation):
     count = counts.get(topic, 0)
     if count < 2:
         topic = None
+    with LOCK:
+        for g in picked:
+            PICKS[g["id"]] = PICKS.get(g["id"], 0) + 1
     return engine, [guide_view(g, situation["center"]) for g in picked], topic, count
 
 
@@ -503,10 +542,36 @@ def list_reports(limit=REPORTS_KEPT):
     return [_report(r) for r in db.query("SELECT * FROM reports ORDER BY created DESC LIMIT ?", (limit,))]
 
 
+REPORT_STATUSES = ("new", "verified", "responding", "resolved", "false_alarm", "seen")   # "seen" is the old name of verified
+
+
 def set_report_status(rid, status):
+    return update_report(rid, status=status)
+
+
+def update_report(rid, status=None, assigned_to=None, note=None, by=None):
+    """Change a report from the admin site. Every change is added to the report's history (who, when, what)."""
     with db.tx() as con:
-        if not con.execute("UPDATE reports SET status = ? WHERE id = ?", (status, rid)).rowcount:
+        row = con.execute("SELECT * FROM reports WHERE id = ?", (rid,)).fetchone()
+        if not row:
             return None
+        data = db.loads(row["data"], {})
+        new_status = status or row["status"]
+        when = datetime.now(PHT).isoformat(timespec="seconds")
+        changes = []
+        if status and status != row["status"]:
+            changes.append(f"status: {status}")
+        if assigned_to is not None and assigned_to != data.get("assigned_to"):
+            data["assigned_to"] = assigned_to or None
+            changes.append(f"assigned: {assigned_to}" if assigned_to else "unassigned")
+        if note:
+            data.setdefault("notes", []).append({"by": by or "Staff", "at": when, "text": note})
+            changes.append("note added")
+        if changes:
+            data.setdefault("history", []).append({"by": by or "Staff", "at": when, "what": ", ".join(changes)})
+            data["updated"] = when
+        data["status"] = new_status
+        con.execute("UPDATE reports SET status = ?, data = ? WHERE id = ?", (new_status, db.dumps(data), rid))
         return _report(con.execute("SELECT * FROM reports WHERE id = ?", (rid,)).fetchone())
 
 
@@ -592,7 +657,222 @@ def explain(level, facts, lang="en"):
 
 
 
-def init_app(app, need_admin, assess_fn, feed_fn, centers_fn):
+# ----------------------------------------------------------------------
+# Chat: "Ask Lilikas" answers questions from the facts above and the guide library
+# ----------------------------------------------------------------------
+CHAT_SYSTEM = (
+    "You are Lilikas, a friendly and capable AI assistant on the Lilikas na Ga? disaster preparedness website for "
+    "Batangas City, Philippines. Answer whatever the person asks as helpfully as a knowledgeable assistant would, using "
+    "your general knowledge: weather and climate, typhoons and how PAGASA signals work, earthquakes and volcanoes, first "
+    "aid basics, places in the Philippines, how to prepare a go bag, and everyday questions too. If you are not sure a "
+    "fact is right (names, dates, history, statistics), search the web if you can, otherwise say you are not sure "
+    "instead of guessing. "
+    "For LIVE or LOCAL facts (today's weather, forecasts, active alerts, evacuation centers, the risk where the person "
+    "is) use only what is in live_data. If live_data does not have it, say you do not have live data for that and point "
+    "to where to check (PAGASA, PHIVOLCS, the barangay or City DRRMO). Never make up current conditions, forecasts, "
+    "phone numbers or addresses. For Batangas City emergency numbers (CDRRMO, fire, police, hospitals, Red Cross, "
+    "social welfare) give them exactly as written in live_data.batangas_city_hotlines. Never say you are an official source and never give an evacuation order yourself; "
+    "repeat one only if it is in the alerts. "
+    "When you give safety steps, prefer the site's guides in live_data.guides and list the ones you used in guide_ids. "
+    "Leave guide_ids empty when the person did not ask what to do and is not at risk. Never write guide ids or the word "
+    "'guide' references in the reply text itself; the website shows the guides as cards under your answer. "
+    "If anyone may be in danger right now (trapped, injured, drowning, fire, cannot breathe), set emergency to true and "
+    "tell them to call 911 first. If the person describes a hazard happening where they are, set suggest_report to true. "
+    "Always reply in reply_language. Be warm and clear, usually under 120 words; use short bullet lines when listing. "
+    'Reply with ONLY a JSON object: {"reply": "...", "guide_ids": [], "suggest_report": false, "emergency": false}.')
+CHAT_TURNS = 10
+PLAN_SYSTEM = (
+    "Decide if answering the person's last message needs live weather data, and for which place. "
+    "If they ask about weather, rain, heat, temperature, wind or a forecast (also a follow-up like 'how about in Lipa?' "
+    "after a weather question), set weather to true and set place to the place they mean, written as 'Town or City, "
+    "Province, Philippines' (or a foreign place in the same style), or null if they mean where they are now. "
+    "Otherwise weather is false. "
+    'Reply with ONLY JSON: {"weather": false, "place": null}.')
+WEATHER_WORDS = re.compile(r"weather|panahon|ulan|umuulan|rain|init|mainit|temperature|temp\b|hangin|wind|forecast|"
+                           r"bagyo|typhoon|storm|maaraw|sunny|cloud|ulap|humid|heat", re.I)
+FACT_WORDS = re.compile(r"\b(who|when|sino|kailan|founder|founded|itinatag|history|kasaysayan|president|presidente|mayor|"
+                        r"governor|gobernador|news|balita|latest|pinakabago|population|ilan ang|how many|record)\b", re.I)
+WMO = {0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "light drizzle",
+       53: "drizzle", 55: "heavy drizzle", 61: "light rain", 63: "moderate rain", 65: "heavy rain", 80: "light showers",
+       81: "rain showers", 82: "violent rain showers", 95: "thunderstorm", 96: "thunderstorm with hail",
+       99: "thunderstorm with hail"}
+
+
+BATANGAS_TOWNS = {"lipa", "tanauan", "santo tomas", "sto. tomas", "sto tomas", "calaca", "nasugbu", "lemery", "taal", "bauan",
+                  "san juan", "rosario", "ibaan", "san jose", "cuenca", "mataasnakahoy", "balete", "malvar", "padre garcia",
+                  "taysan", "lobo", "mabini", "tingloy", "san pascual", "alitagtag", "agoncillo", "laurel", "talisay",
+                  "balayan", "calatagan", "lian", "tuy", "san nicolas", "santa teresita", "san luis", "batangas"}
+
+
+def geocode_any(place):
+    """Any place name in the Philippines (or abroad) -> (lat, lon, label) via OpenStreetMap Nominatim, or None."""
+    def search(params):
+        req = urllib.request.Request("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params),
+                                     headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        return rows and (float(rows[0]["lat"]), float(rows[0]["lon"]), rows[0].get("display_name", place))
+
+    def look():
+        # 1) inside Batangas City first, so "Alangilan" means Brgy. Alangilan here, not a namesake in another town
+        name = place.split(",")[0].strip()
+        town = re.sub(r"\s+city$", "", name.lower())
+        hit = None
+        if town not in BATANGAS_TOWNS and not re.search(r"manila|cebu|davao|quezon|laguna|cavite|metro", place, re.I):
+            hit = search({"q": name, "format": "json", "limit": 1, "viewbox": "120.95,13.98,121.25,13.62", "bounded": 1})
+        # 2) anywhere (Lipa, Manila, abroad)
+        return hit or search({"q": place, "format": "json", "limit": 1})
+    try:
+        return _cached(("geo", place.lower()), 86400, look)
+    except Exception:
+        return None
+
+
+def live_weather(lat, lon, label):
+    """Current conditions and a 3-day outlook from Open-Meteo (free, model data, not an official PAGASA forecast)."""
+    def fetch():
+        q = urllib.parse.urlencode({
+            "latitude": round(lat, 3), "longitude": round(lon, 3), "timezone": "Asia/Manila", "forecast_days": 3,
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max"})
+        req = urllib.request.Request("https://api.open-meteo.com/v1/forecast?" + q, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    try:
+        d = _cached(("wx", round(lat, 2), round(lon, 2)), 600, fetch)
+    except Exception:
+        return {"place": label, "error": "The weather service could not be reached."}
+    c, dl = d.get("current", {}), d.get("daily", {})
+    days = []
+    for i, day in enumerate(dl.get("time", [])[:3]):
+        days.append({"date": day, "sky": WMO.get(dl["weather_code"][i], "mixed"),
+                     "high_c": dl["temperature_2m_max"][i], "low_c": dl["temperature_2m_min"][i],
+                     "rain_mm": dl["precipitation_sum"][i], "rain_chance_pct": (dl.get("precipitation_probability_max") or [None] * 3)[i]})
+    return {"place": label, "source": "Open-Meteo model data (not an official PAGASA forecast)",
+            "now": {"sky": WMO.get(c.get("weather_code"), "mixed"), "temp_c": c.get("temperature_2m"),
+                    "feels_like_c": c.get("apparent_temperature"), "humidity_pct": c.get("relative_humidity_2m"),
+                    "rain_mm_now": c.get("precipitation"), "wind_kmh": c.get("wind_speed_10m")},
+            "next_days": days}
+
+
+def clean_chat(raw):
+    """The last few turns as [{role, content}], user/assistant only, each at most 600 characters."""
+    out = []
+    for m in raw if isinstance(raw, list) else []:
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip():
+            out.append({"role": m["role"], "content": str(m["content"]).strip()[:600]})
+    return out[-CHAT_TURNS:]
+
+
+_HOTLINES = None
+
+
+def local_hotlines():
+    """Official Batangas City hotlines (data/hotlines.json), as 'name (note): number' lines for the AI."""
+    global _HOTLINES
+    if _HOTLINES is None:
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "hotlines.json")
+            with open(path, encoding="utf-8") as fh:
+                _HOTLINES = [f"{h['name']} ({h['note']}): {h['number']}" for h in json.load(fh)["hotlines"]]
+        except (OSError, ValueError, KeyError):
+            _HOTLINES = []
+    return _HOTLINES
+
+
+def chat(messages, lat, lon, assess_fn, feed_fn, centers_fn):
+    """Answer the person's last message like a general AI assistant. Live and local facts come only from this server
+    (situation, alerts, centers, guides) and from live weather for any place asked about; the model adds general
+    knowledge. Checks: guide ids must exist and no invented phone numbers. Plain rules answer when the AI is off."""
+    last = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+    sit = _cached(("chat-sit", round(lat, 3), round(lon, 3)), 120,
+                  lambda: build_situation(lat, lon, assess_fn, feed_fn, centers_fn))
+    ranked = eligible(sit) or load_guides()
+    cands = ranked[:10]
+    by_id = {g["id"]: g for g in cands}
+    try:
+        alerts = [a for a in feed_fn() if not a.get("expired")][:5]
+    except Exception:
+        alerts = []
+    emergency = bool(EMERGENCY.search(last))
+    report_like = rule_extract(last)["report_type"] is not None
+    place = f"Brgy. {sit['barangay']}, Batangas City" if sit["barangay"] else "Batangas City"
+    live = {
+        "person_location": place,
+        "situation_here": [e["text"] for e in sit["evidence"]] or ["No special hazard detected right now"],
+        "active_alerts": [{"title": a["title"], "level": a.get("level_label"), "area": a.get("area"),
+                           "evacuation_order": bool(a.get("evac_order")), "source": a.get("source")} for a in alerts],
+        "nearest_open_evacuation_center": sit["center"],
+        "guides": [{"id": g["id"], "topic": g["topic"], "headline": fill(g["headline"], sit["center"]),
+                    "details": [fill(d, sit["center"]) for d in g.get("details", [])][:3]} for g in cands],
+        "emergency_number": "911",
+        "batangas_city_hotlines": local_hotlines(),
+        "reference_pagasa_wind_signals": {
+            "1": "strong winds 39 to 61 km/h expected within 36 hours", "2": "gale-force winds 62 to 88 km/h within 24 hours",
+            "3": "storm-force winds 89 to 117 km/h within 18 hours", "4": "typhoon-force winds 118 to 184 km/h within 12 hours",
+            "5": "typhoon-force winds of 185 km/h or more within 12 hours"},
+        "today": datetime.now(PHT).strftime("%A, %d %B %Y, %I:%M %p Philippine time"),
+    }
+    lang = guess_language(last)
+    if ai_client.enabled():
+        try:
+            convo = "\n".join(f"{'Person' if m['role'] == 'user' else 'Lilikas'}: {m['content']}" for m in messages)
+            recent = " ".join(m["content"] for m in messages[-4:] if m["role"] == "user")
+            if WEATHER_WORDS.search(recent):          # weather talk (also "how about in Lipa?" after a weather question)
+                try:
+                    plan = ai_client.chat_json(PLAN_SYSTEM, convo[-1500:], max_tokens=120)
+                except ModelError:
+                    plan = {"weather": True, "place": None}
+                if plan.get("weather"):
+                    where = str(plan.get("place") or "").strip()[:120]
+                    spot = geocode_any(where) if where else None
+                    live["weather"] = (live_weather(spot[0], spot[1], spot[2]) if spot
+                                       else live_weather(lat, lon, place) if not where
+                                       else {"place": where, "error": "That place could not be found on the map."})
+            web = None
+            if (ai_client.CFG.provider == "groq" and "gpt-oss" in ai_client.CFG.model and "weather" not in live
+                    and os.environ.get("ASSIST_WEB", "on").lower() != "off" and not emergency):
+                if FACT_WORDS.search(last):                    # who/when/news questions: check the web first
+                    # the smaller model does the browsing: it has its own free-plan token limit, so web searches
+                    # (which read whole pages) do not use up the main model's limit
+                    web = {"tools": [{"type": "browser_search"}], "tool_choice": "required",
+                           "model": os.environ.get("AI_WEB_MODEL", "openai/gpt-oss-20b")}
+            out = ai_client.chat_json(CHAT_SYSTEM, json.dumps({
+                "live_data": live, "conversation": convo,
+                "reply_language": {"en": "English", "fil": "Filipino", "mixed": "Taglish (mix Filipino and English like the person)"}[lang]},
+                ensure_ascii=False), max_tokens=700, extra=web)
+            reply = re.sub(r"[ \t]+\n", "\n", str(out.get("reply") or "")).strip()
+            reply = re.sub(r"\s*\((?:see |tingnan ang )?(?:the )?guides?\s*[\"“'][^)]*\)", "", reply)   # stray guide ids
+            known = re.sub(r"\D", "", json.dumps(live, ensure_ascii=False) + " ".join(m["content"] for m in messages))
+            phones = [re.sub(r"\D", "", x) for x in re.findall(r"\+?\d[\d\s-]{6,}\d", reply)]
+            invented = [x for x in phones if len(x) >= 7 and x not in known]
+            if 2 <= len(reply) <= 2500 and not invented:
+                ids = [i for i in (out.get("guide_ids") or []) if isinstance(i, str) and i in by_id][:3]
+                emergency = emergency or bool(out.get("emergency"))
+                return {"reply": reply, "guides": [guide_view(by_id[i], sit["center"]) for i in ids],
+                        "emergency": emergency, "suggest_report": report_like or bool(out.get("suggest_report")),
+                        "engine": "model", "place": place, "weather": bool(live.get("weather")),
+                        "web": bool(out.get("_searched_web"))}
+        except ModelError:
+            pass
+    fil = lang != "en"
+    if emergency:
+        reply = ("Tumawag agad sa 911 kung may nasa panganib. Pagkatapos, puwede kang magpadala ng report dito para malaman ng mga responder."
+                 if fil else "If anyone is in danger, call 911 now. Then you can send a report here so responders know.")
+    elif report_like:
+        reply = ("Mukhang may nangyayari sa lugar mo. Puwede mo itong i-report para malaman ng barangay. Narito rin ang mga hakbang na makakatulong."
+                 if fil else "It sounds like something is happening where you are. You can send a report so the barangay knows. These steps can help too.")
+    elif "rate limit" in str(ai_client.STATUS.get("last_error") or ""):
+        reply = ("Maraming nagtatanong ngayon kaya naabot ang limit ng libreng AI. Subukan ulit pagkalipas ng isang minuto. Narito muna ang mga gabay para sa sitwasyon mo."
+                 if fil else "The free AI is busy right now (usage limit reached). Please try again in a minute. Meanwhile, these guides fit your situation.")
+    else:
+        reply = ("Hindi ko maabot ang AI ngayon, pero ito ang mga gabay para sa sitwasyon mo."
+                 if fil else "I can't reach the AI right now, but these guides fit your situation.")
+    return {"reply": reply, "guides": [guide_view(g, sit["center"]) for g in rule_pick(ranked)],
+            "emergency": emergency, "suggest_report": report_like, "engine": "rules", "place": place}
+
+
+def init_app(app, need_admin, assess_fn, feed_fn, centers_fn, who=lambda: None):
     _import_old_reports()
     """Register the Assist routes. The callables come from app.py so this module does not import the other modules' state."""
 
@@ -696,6 +976,23 @@ def init_app(app, need_admin, assess_fn, feed_fn, centers_fn):
         text, engine = explain(level, facts, b.get("lang", "en"))
         return jsonify(text=text, engine=engine)
 
+    @app.post("/api/assist/chat")
+    def api_assist_chat():
+        """Ask Lilikas: a short conversation grounded in this server's facts and the guide library."""
+        if too_many("chat:" + (request.remote_addr or "?"), limit=40, window=600):
+            return jsonify(error="Too many messages. Wait a few minutes. If someone is in danger, call 911."), 429
+        b = request.get_json(silent=True) or {}
+        msgs = clean_chat(b.get("messages"))
+        if not msgs or msgs[-1]["role"] != "user":
+            return jsonify(error="Type or say something first."), 400
+        try:
+            lat, lon = float(b.get("lat")), float(b.get("lon"))
+            if not (PH_BOX[0] <= lat <= PH_BOX[1] and PH_BOX[2] <= lon <= PH_BOX[3]):
+                raise ValueError
+        except (TypeError, ValueError):
+            lat, lon = 13.7565, 121.0583                       # Batangas City centre
+        return jsonify(chat(msgs, lat, lon, assess_fn, feed_fn, centers_fn))
+
     @app.get("/api/admin/assist/status")
     def api_admin_assist_status():
         if need_admin():
@@ -712,10 +1009,16 @@ def init_app(app, need_admin, assess_fn, feed_fn, centers_fn):
     def api_admin_report_status(rid):
         if need_admin():
             return jsonify(error="unauthorized"), 401
-        status = (request.get_json(silent=True) or {}).get("status")
-        if status not in ("new", "seen", "resolved"):
-            return jsonify(error="status must be new, seen or resolved"), 400
-        row = set_report_status(rid, status)
+        b = request.get_json(silent=True) or {}
+        status = b.get("status") or None
+        if status is not None and status not in REPORT_STATUSES:
+            return jsonify(error="status must be one of: " + ", ".join(REPORT_STATUSES[:-1])), 400
+        assigned = b.get("assigned_to")
+        assigned = None if assigned is None else str(assigned).strip()[:80]
+        note = str(b.get("note") or "").strip()[:500] or None
+        if status is None and assigned is None and not note:
+            return jsonify(error="Nothing to change."), 400
+        row = update_report(rid, status=status, assigned_to=assigned, note=note, by=who())
         if not row:
             return jsonify(error="unknown report"), 404
         return jsonify(row)

@@ -49,6 +49,25 @@ def load_env_file(path=ROOT / ".env"):
 
 
 def cors_origins():
-    """Which website origins may call this API from a browser. Comma-separated in CORS_ORIGINS; '*' allows any."""
+    """Which website origins may call this API from a browser: the resident site (CORS_ORIGINS) plus the separate
+    admin site (ADMIN_ORIGINS). Comma-separated; '*' allows any."""
     raw = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    raw += "," + os.environ.get("ADMIN_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174")
+    out = []
+    for o in raw.split(","):
+        o = o.strip().rstrip("/")
+        if o and o not in out:
+            out.append(o)
+    return out
+
+
+def use_certifi():
+    """Give Python a trusted certificate list for HTTPS calls (AI, weather, alerts). The python.org installer on macOS
+    ships without one, which makes every outside call fail with CERTIFICATE_VERIFY_FAILED. certifi is in requirements.txt."""
+    if os.environ.get("SSL_CERT_FILE"):
+        return
+    try:
+        import certifi
+    except ImportError:
+        return
+    os.environ["SSL_CERT_FILE"] = certifi.where()

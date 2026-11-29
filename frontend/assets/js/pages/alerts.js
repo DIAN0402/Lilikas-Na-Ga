@@ -8,6 +8,8 @@ const IN = { all: a => !a.expired, rain: a => !a.expired && (a.category === "rai
 const LEVEL = a => a.expired ? ["expired", "Expired", "clock"] : a.level === "high" ? ["high", a.level_label || "High · Prepare", "alert"] : ["advisory", "Advisory", "info"];
 let feed = [], tab = "all", selId = decodeURIComponent(location.hash.slice(1)) || null;
 
+// opened from a bell notification while already on this page
+window.addEventListener("hashchange", () => { const id = decodeURIComponent(location.hash.slice(1)); if (id && feed.some(a => a.id === id)) { tab = "all"; selId = id; render(); } });
 function renderTabs() {
   $("#tabs").innerHTML = TABS.map(([k, label]) => {
     const n = feed.filter(IN[k]).length;
@@ -34,7 +36,7 @@ function renderDetail(a) {
   if (!a) { el.innerHTML = `<p class="muted serif">Select an alert to see what it means and what to do.</p>`; return; }
   const [cls, lab, ic] = LEVEL(a);
   el.innerHTML = `<span class="badge ${cls}">${icon(ic)} ${esc(lab)}</span>
-    <h2>${esc(a.title)}</h2><p class="sum">${esc(a.summary)}</p>
+    <h2>${esc(a.title)}</h2><p class="sum">${esc(LNG.lang() === "fil" && a.summary_fil ? a.summary_fil : a.summary)}</p>
     <div class="facts"><div class="kv"><span>Source</span><span>${esc(a.source)}</span></div><div class="kv"><span>Affected area</span><span>${esc(a.area)}</span></div>
       <div class="kv"><span>Issued</span><span>${fmtTime(a.issued, true)} PHT</span></div><div class="kv"><span>${a.expired ? "Expired" : "Expires"}</span><span>${fmtTime(a.expires, true)} PHT</span></div></div>
     <h3 class="sec-title" data-i18n>What to do</h3>

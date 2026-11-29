@@ -1,5 +1,6 @@
 #!/bin/bash
-# Lilikas na ga? — start the backend API (port 5000) and the website (port 5173) together.
+# Lilikas na ga? — start the backend API (port 5000), the resident website (port 5173) and the separate staff
+# admin site (port 5174) together.
 # Double-click this file in Finder, or run ./start.command. Press Ctrl+C in this window to stop both.
 cd "$(dirname "$0")" || exit 1
 ROOT="$(pwd)"
@@ -45,13 +46,15 @@ for f in "$HOME"/Downloads/lilikas-logo-*.svg "$HOME"/Downloads/lilikas-hazard-*
 done
 
 # Free the ports if an earlier run is still holding them
-for port in 5000 5173; do lsof -ti tcp:$port 2>/dev/null | xargs kill 2>/dev/null; done
+for port in 5000 5173 5174; do lsof -ti tcp:$port 2>/dev/null | xargs kill 2>/dev/null; done
 
 (cd backend && exec .venv/bin/python app.py) &
 BACK=$!
 (cd frontend && exec "$PY" -m http.server 5173 --bind 127.0.0.1) >/dev/null 2>&1 &
 FRONT=$!
-trap 'echo; echo "Stopping…"; kill $BACK $FRONT 2>/dev/null; exit 0' INT TERM
+(cd admin && exec "$PY" -m http.server 5174 --bind 127.0.0.1) >/dev/null 2>&1 &
+ADMIN=$!
+trap 'echo; echo "Stopping…"; kill $BACK $FRONT $ADMIN 2>/dev/null; exit 0' INT TERM
 
 # Wait until the backend answers (loading the hazard maps and connecting to the database takes a few seconds)
 echo
@@ -65,7 +68,7 @@ done
 echo
 if [ -z "$READY" ]; then
   echo "  The backend did not start. Look at the error above, fix it, then double-click start.command again."
-  echo "  (Press Enter to close.)"; read -r; kill $BACK $FRONT 2>/dev/null; exit 1
+  echo "  (Press Enter to close.)"; read -r; kill $BACK $FRONT $ADMIN 2>/dev/null; exit 1
 fi
 echo "Testing the AI…"
 curl -s -m 40 "http://127.0.0.1:5000/api/assist/ai?check=1" | backend/.venv/bin/python -c "import json,sys
@@ -81,7 +84,7 @@ except Exception:
     print('  AI: could not check (the backend did not answer the AI test)')"
 echo "  Website:  http://localhost:5173"
 echo "  API:      http://127.0.0.1:5000/api/health"
-echo "  Staff:    http://localhost:5173/admin.html   (admin key is printed above)"
+echo "  Admin:    http://localhost:5174   (separate staff site; first time, set up the first admin with the admin key above)"
 echo "  Press Ctrl+C to stop."
 open "http://localhost:5173"
 wait

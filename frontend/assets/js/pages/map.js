@@ -111,7 +111,7 @@ async function refresh() {
 }
 
 function setYou(fit) { const l = LNG.loc(); kit.setYou(l.lat, l.lon); chosen = null; plan = null; fetchPlan(fit); }
-kit.map.on("click", e => LNG.setLoc({ lat: e.latlng.lat, lon: e.latlng.lng, label: `${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`, source: "manual" }));
+kit.map.on("click", e => LNG.setLoc({ lat: e.latlng.lat, lon: e.latlng.lng, label: "Pinned spot", source: "manual" }));
 LNG.on("location", () => setYou(true));
 
 (async () => {

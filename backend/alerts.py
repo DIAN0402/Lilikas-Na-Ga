@@ -367,10 +367,13 @@ def view(a):
              "area": a.get("location") or "Philippines", "near": a.get("near", True),
              "advisory_url": "https://earthquake.phivolcs.dost.gov.ph/"}
     else:
+        brgys = a.get("barangays") or []
         v = {"category": a["kind"], "source": a.get("source", ""), "title": a.get("title", ""),
-             "summary": a.get("summary", ""), "expires": a["expires"], "steps": a.get("steps", []),
+             "summary": a.get("summary", ""), "summary_fil": a.get("summary_fil") or None,
+             "expires": a["expires"], "steps": a.get("steps", []),
              "evac_order": bool(a.get("evac_order")), "level": a.get("level", "advisory"),
-             "area": "Batangas City", "near": True, "advisory_url": None}
+             "area": ("Brgy. " + ", ".join(brgys) + ", Batangas City") if brgys else "Batangas City",
+             "barangays": brgys, "near": True, "advisory_url": None}
     v.update(id=a["id"], issued=a["time"], level_label=LEVEL_LABELS.get(v["level"], "ADVISORY"),
              expired=datetime.fromisoformat(v["expires"]) < datetime.now(PHT))
     return v
@@ -402,9 +405,37 @@ def start():
                               else "OFF (set BAGYO_API_KEY in .env to turn on)"))
 
 
-def init_app(app, need_admin):
-    """Register the alert routes. `need_admin()` is the app's key check."""
+def clean_barangays(raw):
+    """A list of barangay names (without "Brgy."), at most 30. Empty list = the whole city."""
+    items = raw if isinstance(raw, list) else str(raw or "").split(",")
+    out = []
+    for x in items:
+        n = re.sub(r"^(brgy\.?|barangay)\s+", "", str(x).strip(), flags=re.I)[:60]
+        if n.islower():
+            n = n.title()                                   # "talumpok east" -> "Talumpok East"
+        if n and n.lower() not in (o.lower() for o in out):
+            out.append(n)
+    return out[:30]
+
+
+def staff_alerts():
+    """Alerts posted by staff (not earthquakes or storms), newest first, with who posted them. For the admin site."""
+    with LOCK:
+        mine = [dict(a) for a in ALERTS if a.get("kind") in ("rain_flood", "local")]
+    return [dict(view(a), kind=a["kind"], created_by=a.get("created_by"), hours=a.get("hours")) for a in mine]
+
+
+def init_app(app, need_admin, can_post=None, who=lambda: None):
+    """Register the alert routes. `need_admin()` is the app's staff check; `can_post()` says whether this staff
+    member may publish alerts (defaults to the same check); `who()` is the staff member's name for the record."""
     _load()
+    can_post = can_post or (lambda: not need_admin())
+
+    @app.get("/api/admin/alerts")
+    def api_alert_list():
+        if need_admin():
+            return jsonify(error="unauthorized"), 401
+        return jsonify(alerts=staff_alerts(), feed=current_feed())
 
     @app.get("/api/feed")
     def api_feed():
@@ -415,6 +446,8 @@ def init_app(app, need_admin):
         """Staff post a rain/flood or local-government alert."""
         if need_admin():
             return jsonify(error="unauthorized"), 401
+        if not can_post():
+            return jsonify(error="Your account cannot publish alerts. Ask a city admin to turn on Post alerts."), 403
         b = request.get_json(silent=True) or {}
         kind, title = b.get("kind"), str(b.get("title", "")).strip()
         if kind not in ("rain_flood", "local"):
@@ -439,16 +472,36 @@ def init_app(app, need_admin):
              "title": title, "summary": str(b.get("summary", "")).strip()[:400],
              "level": "high" if b.get("level") == "high" else "advisory", "steps": steps,
              "evac_order": bool(b.get("evac_order")),
+             "summary_fil": str(b.get("summary_fil", "")).strip()[:400] or None,
+             "barangays": clean_barangays(b.get("barangays")), "created_by": who(), "hours": hours,
              "time": now.isoformat(), "expires": (now + timedelta(hours=hours)).isoformat()}
         with LOCK:
             ALERTS.insert(0, a)
             _save()
         return jsonify(view(a)), 201
 
+    @app.post("/api/admin/alerts/<aid>/end")
+    def api_alert_end(aid):
+        """End a staff alert now (it stays in the list as ended, so the record is kept)."""
+        if need_admin():
+            return jsonify(error="unauthorized"), 401
+        if not can_post():
+            return jsonify(error="Your account cannot change alerts."), 403
+        with LOCK:
+            a = next((x for x in ALERTS if x["id"] == aid and x.get("kind") in ("rain_flood", "local")), None)
+            if not a:
+                return jsonify(error="unknown alert"), 404
+            a["expires"] = datetime.now(PHT).isoformat()
+            a["ended_by"] = who()
+            _save()
+        return jsonify(view(a))
+
     @app.delete("/api/admin/alerts/<aid>")
     def api_alert_delete(aid):
         if need_admin():
             return jsonify(error="unauthorized"), 401
+        if not can_post():
+            return jsonify(error="Your account cannot remove alerts."), 403
         with LOCK:
             before = len(ALERTS)
             ALERTS[:] = [a for a in ALERTS if a["id"] != aid]

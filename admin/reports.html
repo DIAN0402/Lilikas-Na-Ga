@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <div class="work">
+    <header class="top" id="top"></header>
+    <main class="content">
+      <div class="intro"><div><h1>Reports</h1><p>Voice and tap reports sent through Lilikas Assist. Check each one before you act.</p></div><div class="actions" id="actions"></div></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <div class="chips" id="filters"></div><div style="flex:1"></div>
+        <input class="input sm" id="q" placeholder="Search barangay or words" style="width:200px" aria-label="Search reports">
+        <select class="input sm" id="type" style="width:auto" aria-label="Type"><option value="">All hazards</option><option value="flood">Flood</option><option value="landslide">Landslide</option><option value="earthquake">Earthquake</option><option value="fire">Fire</option><option value="other">Other</option></select>
+        <select class="input sm" id="range" style="width:auto" aria-label="Time"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="all">All</option></select>
+      </div>
+      <section class="split">
+        <div class="card flush" style="padding:8px 24px"><div id="queue"><p class="empty">Loading reports…</p></div></div>
+        <div class="card" id="detail"></div>
+      </section>
+    </main>
+    <footer class="foot"></footer>
+  </div>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/vendor/leaflet/leaflet.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/reports.js"></script>
+</body>
+</html>

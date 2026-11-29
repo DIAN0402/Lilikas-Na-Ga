@@ -56,9 +56,30 @@ function setLoc(l) {
   const v = { lat: +(+l.lat).toFixed(5), lon: +(+l.lon).toFixed(5), label: l.label || "Selected place", source: l.source || "manual", at: Date.now() };
   if (!isFinite(v.lat) || !isFinite(v.lon)) return;
   store.set("loc", v); emit("location", v);
+  if (NAMELESS.test(v.label)) nameLoc(v);
+  else saveLocPref(v);
+}
+function saveLocPref(v) {
   const u = user();
   if (u) api("/api/me/preferences", { method: "PUT", body: { lat: v.lat, lon: v.lon, barangay: v.label } }).then(d => setUser(d.user)).catch(() => {});
 }
+// Never show bare coordinates or a generic label: look up the barangay name for the spot and use that instead.
+const NAMELESS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$|^(your device location|selected place|pinned spot.*|saved area)$/i;
+async function nameLoc(v) {
+  let label = "Pinned spot, Batangas City";
+  try {
+    const c = await api(`/api/assist/context?lat=${v.lat}&lon=${v.lon}`);
+    if (c.barangay) {
+      const b = window.LNG && LNG.officialBarangay ? LNG.officialBarangay(c.barangay) : c.barangay;
+      label = (/^Barangay \d/.test(b) ? b : `Brgy. ${b}`) + ", Batangas City";
+    }
+  } catch { /* keep the generic name */ }
+  const cur = store.get("loc", null);
+  if (!cur || cur.lat !== v.lat || cur.lon !== v.lon) return;          // the person already moved on
+  const named = { ...cur, label };
+  store.set("loc", named); emit("location", named); saveLocPref(named);
+}
+setTimeout(() => { const cur = store.get("loc", null); if (cur && NAMELESS.test(cur.label || "")) nameLoc(cur); }, 0);   // old saved coordinates
 function deviceLocation() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error("This browser cannot share your location."));
@@ -82,7 +103,7 @@ const FIL = {
   "Say it or tap to report": "Sabihin o i-tap para mag-ulat", "Data & methodology": "Datos at pamamaraan", "Privacy": "Privacy",
   "Log in": "Mag-log in", "Sign up": "Mag-sign up", "Log out": "Mag-log out", "Explore as guest": "Tumingin bilang bisita",
   "Map": "Mapa", "Assist": "Assist", "Help": "Tulong", "Home": "Home", "Hazard map": "Mapa ng panganib", "Preparedness": "Paghahanda",
-  "Magandang araw": "Magandang araw", "Rainfall outlook": "Tantiya ng ulan", "Your area at a glance": "Ang lugar mo sa isang tingin",
+  "Magandang araw": "Magandang araw", "Rainfall outlook": "Tantiya ng ulan", "Weather outlook": "Tantiya ng panahon", "Your area at a glance": "Ang lugar mo sa isang tingin",
   "Picked for you": "Pinili para sa iyo", "Why this risk level?": "Bakit ganito ang antas?", "Official advice comes first": "Opisyal na payo ang mauna",
   "View map & evacuation": "Tingnan ang mapa at paglikas", "No official evacuation order": "Walang opisyal na utos ng paglikas",
   "Compare evacuation options": "Ihambing ang mga evacuation center", "Alerts for your area": "Mga alerto para sa lugar mo",
@@ -126,6 +147,7 @@ const P = {
   home: '<path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
   nav: '<path d="m3 11 19-9-9 19-2-8z"/>', clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',

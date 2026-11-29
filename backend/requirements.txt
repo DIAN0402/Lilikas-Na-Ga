@@ -1,3 +1,4 @@
 flask>=3.0
 shapely>=2.0
 psycopg[binary]>=3.2      # Neon / PostgreSQL (only used when DATABASE_URL is set)
+certifi>=2024.2.2       # trusted certificates for HTTPS (AI, weather, alerts)

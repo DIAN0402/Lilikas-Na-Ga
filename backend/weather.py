@@ -57,7 +57,8 @@ def fetch_forecast(lat, lon):
     # `rain` variable leaves out, so `precipitation` is the right one for a rainfall total here.
     query = urllib.parse.urlencode({
         "latitude": key[0], "longitude": key[1], "timezone": "auto",
-        "hourly": "precipitation", "daily": "precipitation_sum,weather_code",
+        "hourly": "precipitation",
+        "daily": "precipitation_sum,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
         "past_days": PAST_DAYS, "forecast_days": FORECAST_DAYS, "current": "precipitation,temperature_2m"})
     req = urllib.request.Request(f"{OPEN_METEO_URL}?{query}", headers={"User-Agent": USER_AGENT})
     try:
@@ -118,10 +119,16 @@ def build_report(data, flood_level, evac_order):
 
     today = now.date()
     daily = []
-    for d, total in zip(data["daily"]["time"], data["daily"]["precipitation_sum"]):
+    dd = data["daily"]
+    pick = lambda name, i: (dd.get(name) or [None] * len(dd["time"]))[i]
+    for i, (d, total) in enumerate(zip(dd["time"], dd["precipitation_sum"])):
         day = datetime.fromisoformat(d).date()
+        hi, lo, code, chance = (pick("temperature_2m_max", i), pick("temperature_2m_min", i),
+                                pick("weather_code", i), pick("precipitation_probability_max", i))
         daily.append({"date": d, "mm": round(total or 0.0, 1),
-                      "kind": "past" if day < today else "today" if day == today else "forecast"})
+                      "kind": "past" if day < today else "today" if day == today else "forecast",
+                      "code": code, "t_max": None if hi is None else round(hi), "t_min": None if lo is None else round(lo),
+                      "rain_chance": chance})
 
     level = assess_risk(flood_level, rain_key)
     flood_label = "No mapped flood hazard" if flood_level == "No mapped hazard" else f"{flood_level} susceptibility"
@@ -130,6 +137,7 @@ def build_report(data, flood_level, evac_order):
         "rain": {"last_3h_mm": round(sum(window), 1), "peak_hour_mm": round(peak, 1), "class": rain_key,
                  "label": rain_label, "next_24h_mm": round(sum(mm[last + 1: last + 25]), 1)},
         "daily": daily,
+        "temp_now": None if data["current"].get("temperature_2m") is None else round(data["current"]["temperature_2m"]),
         "risk": {"level": level, "headline": RISK_HEADLINES[level],
                  "summary": _summary(level, flood_level, rain_label),
                  "reasons": [{"factor": "flood", "label": flood_label}, {"factor": "rain", "label": rain_label}],

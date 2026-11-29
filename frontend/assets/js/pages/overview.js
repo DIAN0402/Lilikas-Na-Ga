@@ -2,7 +2,7 @@
 (() => {
 "use strict";
 const { $, esc, icon, api } = LNG;
-let kit = null, seq = 0;
+let kit = null, seq = 0, lastD = null;
 
 function greet() {
   const u = LNG.user();
@@ -10,29 +10,55 @@ function greet() {
   $("#greet-name").innerHTML = u ? `, <span class="hl">${esc(u.first_name)}!</span>` : "!";
 }
 
+// 7-day forecast strip (today + 6 days): weather icon, condition, high / low temperature and chance of rain.
+// Icons are drawn here in the site's colours (no image files), condition names follow the WMO weather codes.
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WX = code => code == null ? ["cloud", "—"] : code <= 1 ? ["sun", "Sunny"] : code === 2 ? ["partly", "Partly cloudy"]
+  : code === 3 ? ["cloud", "Cloudy"] : code <= 48 ? ["fog", "Foggy"] : code <= 57 ? ["drizzle", "Drizzle"]
+  : code === 65 || code === 67 || code === 82 ? ["rain", "Heavy rain"] : code <= 82 ? ["rain", "Rainy"] : ["storm", "Storm"];
+const SUN = `<circle cx="26" cy="22" r="9" fill="#ffc94a"/><g stroke="#ffc94a" stroke-width="2.4" stroke-linecap="round"><path d="M26 6v4M26 34v4M10 22h4M38 22h4M14.7 10.7l2.8 2.8M34.5 30.5l2.8 2.8M14.7 33.3l2.8-2.8M34.5 13.5l2.8-2.8"/></g>`;
+const CLOUD = (x = 0, y = 0, f = "#fff", o = 1) => `<path transform="translate(${x} ${y})" opacity="${o}" fill="${f}" d="M17 40h22a8 8 0 0 0 .8-16A11 11 0 0 0 18.6 21 9.5 9.5 0 0 0 17 40z"/>`;
+const DROPS = (c = "#7fc4ff") => `<g stroke="${c}" stroke-width="2.4" stroke-linecap="round"><path d="M20 44l-2 5M29 44l-2 5M38 44l-2 5"/></g>`;
+const WX_SVG = {
+  sun: SUN,
+  partly: `<g transform="translate(-6 -4)">${SUN}</g>${CLOUD(2, 4)}`,
+  cloud: `${CLOUD(-6, -6, "#e9dede", .9)}${CLOUD(2, 2)}`,
+  fog: `${CLOUD(0, -4)}<g stroke="#f0e6e6" stroke-width="2.4" stroke-linecap="round"><path d="M12 44h28M16 49h24"/></g>`,
+  drizzle: `${CLOUD(0, -4)}<g stroke="#9fd2ff" stroke-width="2" stroke-linecap="round"><path d="M22 43l-1 3M31 43l-1 3"/></g>`,
+  rain: `${CLOUD(0, -5)}${DROPS()}`,
+  storm: `${CLOUD(0, -5, "#d9cfd2")}<path d="M29 37l-6 9h5l-3 8 9-11h-5l3-6z" fill="#ffc94a"/>`,
+};
 function chart(week) {
-  if (!week || !week.length) return `<p class="note">Rainfall history is not available right now.</p>`;
-  const W = 320, H = 110, pad = 18, max = Math.max(50, ...week.map(d => d.mm || 0));
-  const x = i => pad + i * (W - pad * 2) / (week.length - 1), y = v => H - 18 - (v / max) * (H - 30);
-  const pts = week.map((d, i) => [x(i), y(d.mm || 0), d.kind]);
-  const split = week.findIndex(d => d.kind === "forecast");
-  const path = arr => arr.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
-  const obs = split < 0 ? pts : pts.slice(0, split + 1), fc = split < 0 ? [] : pts.slice(split);
-  const days = ["Su", "M", "T", "W", "Th", "F", "Sa"];
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily rainfall, last 7 days and forecast">
-    ${[0, 25, 50].map(v => `<line x1="${pad}" x2="${W - pad}" y1="${y(v)}" y2="${y(v)}" stroke="#f3e4e4"/><text x="0" y="${y(v) + 3}" font-size="7" fill="#8a98a9">${v ? v + " mm" : 0}</text>`).join("")}
-    <path d="${path(obs)}" fill="none" stroke="#d32f2f" stroke-width="2"/>
-    ${fc.length ? `<path d="${path(fc)}" fill="none" stroke="#d32f2f" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/>` : ""}
-    ${pts.map((p, i) => i % 2 ? "" : `<text x="${p[0]}" y="${H - 4}" font-size="7" text-anchor="middle" fill="#8a98a9">${days[new Date(week[i].date + "T00:00").getDay()]}</text>`).join("")}
-    ${split > 0 ? `<circle cx="${pts[split - 1][0]}" cy="${pts[split - 1][1]}" r="3.5" fill="#d32f2f" stroke="#fff" stroke-width="1.5"/>` : ""}
-  </svg>
-  <div class="legend"><span><i style="background:#d32f2f;border-radius:50%"></i>Observed, last 7 days</span><span><i style="background:#f2a7a7;border-radius:50%"></i>Forecast</span></div>`;
+  const todayIso = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);          // Philippine date
+  const days = (week || []).filter(d => d.date >= todayIso).slice(0, 7);
+  if (!days.length || days.every(d => d.t_max == null)) return `<p class="note">The 7-day forecast is not available right now.</p>`;
+  const cols = days.map((d, i) => {
+    const [ic, name] = WX(d.code), dt = new Date(d.date + "T00:00");
+    const label = i === 0 ? "Today" : DAY[dt.getDay()];
+    const full = dt.toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric" });
+    return `<div class="fc-day ${i === 0 ? "today" : ""}" role="listitem"
+        aria-label="${i === 0 ? "Today" : full}: ${name}, high ${d.t_max} degrees, low ${d.t_min} degrees${d.rain_chance != null ? `, ${d.rain_chance} percent chance of rain` : ""}">
+      <span class="fc-name">${label}</span><span class="fc-date">${dt.toLocaleDateString("en-PH", { month: "short", day: "numeric" })}</span>
+      <svg class="fc-ic" viewBox="0 0 52 54" aria-hidden="true">${WX_SVG[ic]}</svg>
+      <span class="fc-cond">${name}</span>
+      <span class="fc-hi">${d.t_max ?? "–"}°</span><span class="fc-lo">${d.t_min ?? "–"}°</span>
+      ${d.rain_chance != null ? `<span class="fc-rain" title="Chance of rain">${icon("rain")}${d.rain_chance}%</span>` : ""}
+    </div>`;
+  }).join("");
+  const wet = days.filter(d => (d.rain_chance ?? 0) >= 60 || (d.code ?? 0) >= 61);
+  const hot = days.reduce((a, d) => (d.t_max ?? -99) > (a.t_max ?? -99) ? d : a, days[0]);
+  const dayName = d => d.date === todayIso ? "today" : new Date(d.date + "T00:00").toLocaleDateString("en-PH", { weekday: "long" });
+  const summary = (wet.length ? `Rain likely ${wet.length === 1 ? "on " + dayName(wet[0]) : `on ${wet.length} days, starting ${dayName(wet[0])}`}. ` : "No heavy rain expected this week. ")
+    + `Hottest: ${dayName(hot)} at ${hot.t_max}°C.`;
+  return `<div class="fc-wrap"><div class="fc-head"><b>7-day forecast</b><span>°C · high / low</span></div>
+    <div class="fc-strip" role="list">${cols}</div></div><p class="rv-sum">${summary}</p>`;
 }
 
 function renderRisk(d) {
   const r = d.risk, el = $("#risk");
   el.dataset.level = r.level;
   el.innerHTML = `
+    <span class="help-tag">${icon("heart")}Batangas City responders are ready to help</span>
     <h2><span class="ib">${icon(r.level === "low" ? "checkCircle" : "alert")}</span>${esc(r.title)}</h2>
     <p>${esc(r.text)}</p>
     <div class="tiles"><div>Susceptibility<b>${esc(r.susceptibility)}</b></div><div>Rainfall<b>${d.rain.last_3h_mm == null ? "–" : d.rain.last_3h_mm + " mm"}</b></div><div>Order<b>${d.evacuation_order.active ? "Active" : "None"}</b></div></div>
@@ -52,15 +78,19 @@ function renderRain(d, w) {
   // weather service is down, the card uses the rain numbers already in /api/overview.
   if (w && w.rain) {
     const r = w.rain, heavy = RAIN_BADGE[r.class] === "warn";
-    const week = (w.daily || []).map(x => ({ date: x.date, mm: x.mm, kind: x.kind === "forecast" ? "forecast" : "observed" }));
+    const week = (w.daily || []).map(x => ({ ...x, date: x.date, mm: x.mm, kind: x.kind === "forecast" ? "forecast" : x.kind === "today" ? "today" : "observed" }));
+    const today = (w.daily || []).find(x => x.kind === "today");
     $("#rain-body").innerHTML = `
-      <span class="badge ${RAIN_BADGE[r.class] || "info"}" style="margin-top:10px">${heavy ? icon("rain") + " " : ""}${esc(r.label)}</span>
-      <div class="big">${r.last_3h_mm}<small> mm</small></div>
-      <div class="muted serif" style="font-size:12px">over the last 3 hours${r.peak_hour_mm ? ` · heaviest hour ${r.peak_hour_mm} mm` : ""}</div>
-      <div class="muted serif" style="font-size:12px;margin-top:4px">Next 24 hours: <b>${r.next_24h_mm} mm</b> forecast</div>
+      <span class="badge ${RAIN_BADGE[r.class] || "info"}" style="margin-top:10px">${heavy ? icon("rain") + " " : ""}${esc(r.class === "none" ? "No rain right now" : r.label + " now")}</span>
+      <div class="big">${w.temp_now ?? "–"}<small>°C</small></div>
+      <div class="rain-what">right now${today && today.code != null ? ` · ${WX(today.code)[1].toLowerCase()} today` : ""}</div>
+      <div class="rain-now">
+        <span>Today's high / low<b>${today && today.t_max != null ? `${today.t_max}° / ${today.t_min}°` : "–"}</b></span>
+        <span>Chance of rain today<b>${today && today.rain_chance != null ? today.rain_chance + "%" : "–"}</b></span>
+      </div>
+      <div class="rain-upd">${icon("clock")} Updates every hour · last checked ${new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}</div>
       ${chart(week)}
-      <p class="note">Rain can increase flood risk in susceptible areas. Stay alert to changing conditions.
-        <br><small>Rain data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (model data, not rain-gauge readings). Not an official PAGASA warning.</small></p>`;
+      <p class="note">Rain can increase flood risk in susceptible areas. Stay alert to changing conditions.</p>`;
     return;
   }
   const mm = d.rain.last_3h_mm;
@@ -111,7 +141,7 @@ async function load() {
   if (d.location.barangay && l.source !== "manual") {
     $("#greet-sub").textContent = `Here's your risk snapshot for ${d.location.label}, and the next steps you can take.`;
   }
-  renderRisk(d); renderRain(d); renderWhy(d); renderMap(d);
+  lastD = d; rainAt = Date.now(); renderRisk(d); renderRain(d); renderWhy(d); renderMap(d);
   weatherJob.then(w => { if (my === seq && w) renderRain(d, w); });
   if (d.center) $("#pick-center").textContent = `Best match now: ${d.center.name}, about ${Math.round(d.center.minutes)} min walk. Check before travelling.`;
   if (d.alert) { $("#official-text").textContent = `${d.alert.level_label || "Advisory"}: ${d.alert.title} (${d.alert.source})`; $("#official").href = "alerts.html#" + encodeURIComponent(d.alert.id); }
@@ -123,4 +153,16 @@ LNG.on("location", load);
 LNG.on("lang", () => { greet(); load(); });
 LNG.on("user", greet);
 load();
+// keep the rainfall card fresh: every hour while the page is open, and right away when you come back to the tab
+// after more than an hour (browsers pause timers in background tabs). The backend asks Open-Meteo again when its
+// copy is older than 10 minutes, so each refresh brings the latest numbers.
+const RAIN_EVERY = 60 * 60 * 1000;
+let rainAt = Date.now();
+function refreshRain() {
+  if (!lastD) return;
+  const l = LNG.loc(), my = seq; rainAt = Date.now();
+  api(`/api/weather?lat=${l.lat}&lon=${l.lon}`, { timeout: 20000 }).then(w => { if (my === seq && w) renderRain(lastD, w); }).catch(() => {});
+}
+setInterval(() => { if (!document.hidden) refreshRain(); }, RAIN_EVERY);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - rainAt >= RAIN_EVERY) refreshRain(); });
 })();

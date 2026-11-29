@@ -44,6 +44,7 @@ def offline(monkeypatch, tmp_path):
     ai_client.CFG.reload()
     assist._cache.clear()
     assist._rate.clear()
+    assist.forget_guide_edits()         # staff guide edits are cached; each test has its own database
     yield
     ai_client.CFG.reload()
 

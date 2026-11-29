@@ -4,6 +4,22 @@
 .greet h1 .hl { color: var(--red); }
 .risk { position: relative; overflow: hidden; border-radius: var(--radius); padding: 26px 28px; color: #f6e6e6; min-height: 300px;
   background: radial-gradient(90% 90% at 80% 10%, #5a1414 0%, #2a0e13 45%, #0e0709 100%); display: flex; flex-direction: column; justify-content: flex-end; }
+/* illustration behind the risk text: rescuers reaching a family (assets/img/overview-help.svg), fading out to the left */
+.risk::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: url(../img/overview-help.svg) no-repeat center top -48px / 100% auto; }
+.risk::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(0deg, rgb(14 7 9 / 96%) 0%, rgb(14 7 9 / 88%) 26%, rgb(14 7 9 / 40%) 46%, transparent 62%),
+              linear-gradient(90deg, rgb(14 7 9 / 45%) 0%, transparent 45%); }
+.risk > * { position: relative; z-index: 1; }
+.risk .help-tag { position: absolute; top: 22px; left: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
+  background: rgb(255 255 255 / 10%); border: 1px solid rgb(255 255 255 / 18%); color: #ffe3de; font-size: 12px; font-weight: 700; backdrop-filter: blur(4px); }
+.risk .help-tag svg { width: 14px; height: 14px; color: #ff8a7a; }
+@media (max-width: 700px) {
+  .risk.risk { padding-top: calc(56vw + 40px); min-height: 0; }
+  .risk::before { background-size: 118% auto; background-position: center top 34px; }
+  .risk::after { background: linear-gradient(0deg, rgb(14 7 9 / 97%) 0%, rgb(14 7 9 / 92%) 55%, rgb(14 7 9 / 30%) 72%, transparent 85%); }
+  .risk .help-tag { top: 16px; left: 16px; right: 16px; width: max-content; max-width: calc(100% - 32px); font-size: 11.5px; }
+}
 .risk h2 { font-size: 36px; line-height: 1.1; color: #fff; margin: 0 0 10px; display: flex; gap: 12px; align-items: center; font-weight: 800; }
 .risk h2 .ib { width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid #ffffff40; display: grid; place-items: center; color: var(--coral-l); flex: none; }
 .risk[data-level="moderate"] h2 .ib { color: var(--yellow); }
@@ -106,6 +122,14 @@
 .contact.hot { border: 1.5px solid #f2a7a7; background: var(--pink); }
 .contact.hot b { font-size: 13px; }
 .contact .num { font-size: 30px; font-weight: 800; color: var(--red); text-decoration: none; }
+.contact b { font-weight: 700; }
+.contact small { font-size: 11px; }
+.contact .tel { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; font-weight: 800; font-size: 12.5px; color: var(--red); text-decoration: none; background: var(--pink); border-radius: 999px; padding: 6px 10px; }
+.contact .tel:hover { filter: brightness(.96); }
+.contact .tel svg { width: 13px; height: 13px; }
+.contact-group { margin: 14px 0 6px; font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted, #7a6f6f); }
+.contact-src { font-size: 10.5px; color: var(--muted, #7a6f6f); margin: 2px 0 10px; }
+@media print { .contact .tel { background: none; padding: 0; } }
 .qa { background: var(--red); color: #fff; padding: 14px 20px; display: flex; gap: 10px; align-items: center; font-weight: 800; font-size: 15px; border-radius: var(--radius) var(--radius) 0 0; }
 .quote { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-weight: 700; font-size: 12.5px; margin: 0 0 10px; }
 
@@ -132,3 +156,50 @@
   .danger .btn { margin-left: 0; width: 100%; }
   .route-grid { padding: 6px 18px 20px; }
 }
+
+/* rainfall: 7 days at a time, large and readable */
+.rainview { margin-top: 14px; }
+.rv-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f6eded; border-radius: 12px; padding: 4px; }
+.rv-tabs button { border: 0; background: none; border-radius: 9px; padding: 9px 6px; font-size: 14px; font-weight: 700; color: var(--slate); cursor: pointer; }
+.rv-tabs button[aria-selected="true"] { background: #fff; color: var(--red); box-shadow: 0 1px 4px rgb(11 37 69 / 12%); }
+.rv-unit { margin: 12px 0 6px; font-size: 12.5px; color: var(--slate); }
+.rv-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; }
+.rv-col { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0 4px; border-radius: 10px; min-width: 0; }
+.rv-col.today { background: #fdecec; }
+.rv-mm { font-size: 15px; font-weight: 800; color: #9b1c1c; line-height: 1; }
+.rv-col.fc .rv-mm { color: #b04a4a; }
+.rv-track { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 110px; }
+.rv-bar { display: block; width: min(28px, 70%); border-radius: 6px 6px 3px 3px; background: #d32f2f; }
+.rv-col.fc .rv-bar { background: #ec8f8f; }
+.rv-day { font-size: 14px; font-weight: 700; color: var(--navy); line-height: 1.1; }
+.rv-col.today .rv-day { color: var(--red); font-weight: 800; }
+.rv-date { font-size: 12px; color: var(--slate); line-height: 1; white-space: nowrap; }
+.rv-sum { margin: 12px 0 0; font-size: 15px; font-weight: 600; color: var(--navy); line-height: 1.4; }
+@media (max-width: 420px) { .rv-mm { font-size: 13.5px; } .rv-day { font-size: 13px; } .rv-date { font-size: 11px; } .rv-bars { gap: 3px; } }
+.rain-what { font-size: 14px; color: var(--slate); margin-top: 2px; }
+.rain-now { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.rain-now span { display: grid; gap: 2px; background: #f8f3f3; border-radius: 10px; padding: 9px 11px; font-size: 12.5px; color: var(--slate); }
+.rain-now b { font-size: 17px; color: var(--navy); }
+.rain-upd { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; font-weight: 600; color: #2e6b45; }
+.rain-upd svg { width: 14px; height: 14px; }
+
+/* 7-day forecast strip (on brand: dark red panel, white text) */
+.fc-wrap { margin-top: 14px; border-radius: 16px; padding: 12px 6px 10px; color: #fff;
+  background: radial-gradient(120% 140% at 15% 0%, #8f1d1d 0%, #4a0f12 45%, #1c0709 100%); box-shadow: 0 10px 26px rgb(74 15 18 / 28%); }
+.fc-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px 8px; }
+.fc-head b { font-size: 15px; }
+.fc-head span { font-size: 12px; opacity: .75; }
+.fc-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); overflow-x: auto; scrollbar-width: none; }
+.fc-strip::-webkit-scrollbar { display: none; }
+.fc-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 1px 6px; min-width: 0; border-left: 1px solid rgb(255 255 255 / 16%); text-align: center; }
+.fc-day:first-child { border-left: 0; }
+.fc-day.today { background: rgb(255 255 255 / 10%); border-radius: 12px; border-left-color: transparent; }
+.fc-day.today + .fc-day { border-left-color: transparent; }
+.fc-name { font-size: 13.5px; font-weight: 800; }
+.fc-date { font-size: 10.5px; opacity: .75; white-space: nowrap; }
+.fc-ic { width: 38px; height: 40px; margin: 4px 0 0; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 25%)); }
+.fc-cond { font-size: 11px; line-height: 1.15; min-height: 2.3em; display: grid; place-items: center; opacity: .92; }
+.fc-hi { font-size: 20px; font-weight: 800; line-height: 1; margin-top: 2px; }
+.fc-lo { font-size: 13px; opacity: .7; }
+.fc-rain { display: inline-flex; align-items: center; gap: 1px; margin-top: 4px; font-size: 11px; font-weight: 700; color: #ffd0d0; }
+.fc-rain svg { width: 12px; height: 12px; }

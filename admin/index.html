@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <div class="work">
+    <header class="top" id="top"></header>
+    <main class="content">
+      <div class="intro"><div><h1 id="hello">Magandang araw!</h1><p>Here is what is happening across Batangas City right now.</p></div><div class="actions" id="actions"></div></div>
+      <section class="grid g4" id="kpis" aria-label="Key numbers"><div class="card kpi skeleton" style="height:140px"></div><div class="card kpi skeleton"></div><div class="card kpi skeleton"></div><div class="card kpi skeleton"></div></section>
+      <section class="split risk">
+        <div class="dark" id="risk"><span class="label-pill">City risk level today</span><h2>Checking…</h2><p>Reading the hazard maps, rain and alerts for the city.</p></div>
+        <div class="card flush"><div class="card-head"><h2 class="card-title">Incoming reports</h2><span id="newcount"></span></div>
+          <div id="recent" style="margin-top:8px"></div>
+          <a class="btn full" href="reports.html" style="margin-top:12px"><i data-icon="inbox"></i>Open report queue</a></div>
+      </section>
+      <section class="card flush"><div class="card-head"><h2 class="card-title">Barangays to watch</h2><a class="link" href="reports.html">See all reports<i data-icon="right"></i></a></div>
+        <p class="muted serif" style="margin:6px 0 0;font-size:13px">Barangays with open reports in the last 24 hours, most urgent first.</p>
+        <div id="watch"></div></section>
+    </main>
+    <footer class="foot"></footer>
+  </div>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/overview.js"></script>
+</body>
+</html>
