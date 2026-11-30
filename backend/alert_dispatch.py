@@ -136,6 +136,22 @@ def _already_sent(alert_id, contact_id, channel):
                        "AND channel = ? AND status = 'sent' LIMIT 1", (alert_id, contact_id, channel)))
 
 
+def _posted_before_contact(alert, contact):
+    """True when the alert was already posted before this contact was saved.
+
+    Contacts only receive alerts posted after they were added, so adding a
+    contact never sends a backlog of older alerts (which would waste SMS).
+    """
+    issued = _issued(alert)
+    try:
+        created = datetime.fromisoformat(str(contact.get("created")))
+    except (TypeError, ValueError):
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=PHT)
+    return issued is not None and issued < created
+
+
 def _failed_attempts(alert_id, contact_id, channel):
     cutoff = datetime.now(PHT) - timedelta(seconds=ATTEMPT_WINDOW)
     row = db.one("SELECT COUNT(*) AS n FROM alert_deliveries WHERE alert_id = ? AND contact_id = ? "
@@ -186,6 +202,9 @@ def dispatch_once(feed=None, contacts=None, email_sender=None, sms_sender=None):
             for contact in contacts:
                 channel = contact.get("channel")
                 if channel not in ("email", "sms") or not delivery.channel_configured(channel):
+                    summary["skipped"] += 1
+                    continue
+                if _posted_before_contact(alert, contact):
                     summary["skipped"] += 1
                     continue
                 if _already_sent(alert.get("id"), contact["id"], channel):

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import alert_dispatch
 import delivery
@@ -109,6 +109,23 @@ def test_failed_delivery_is_retried_only_three_times(client, monkeypatch):
     for _ in range(4):
         alert_dispatch.dispatch_once(feed=[_alert("local", "local", "Local advisory")], email_sender=fail)
     assert len(calls) == 3
+
+
+def test_contacts_only_receive_alerts_posted_after_they_were_added(client, monkeypatch):
+    h = _signup(client, "juan@example.com")
+    _add(client, h, name="Juan", contact="juan@example.com", consent=True)
+    monkeypatch.setattr(delivery, "channel_configured", lambda channel: True)
+
+    sent = []
+    old = _alert("old", "local", "Old advisory")
+    old["issued"] = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    new = _alert("new", "local", "New advisory")
+    summary = alert_dispatch.dispatch_once(
+        feed=[old, new],
+        email_sender=lambda to, subject, body: sent.append(body),
+    )
+    assert summary["sent"] == 1
+    assert "New advisory" in sent[0] and "Old advisory" not in sent[0]
 
 
 def test_delivery_history_lists_attempts(client, monkeypatch):

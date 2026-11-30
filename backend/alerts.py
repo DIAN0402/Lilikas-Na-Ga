@@ -9,7 +9,6 @@ Settings (environment variables / .env):
     PHIVOLCS_API_URL   address of the phivocs-api service (default http://localhost:3000)
     ALERT_INTERVAL     seconds between earthquake checks (default 300)
     STORM_INTERVAL     seconds between storm checks (default 300; the free Bagyo key allows 1,000 requests/day)
-    PH_MIN_MAG         minimum magnitude for a quake anywhere in the Philippines (default 4.0)
 
 The alert rules below are simple planning rules for this project, NOT official PHIVOLCS/PAGASA forecasts.
 """
@@ -58,11 +57,12 @@ STORM_STEPS = [
 QUAKE_URL = os.environ.get("PHIVOLCS_API_URL", "http://localhost:3000").rstrip("/")
 QUAKE_POLL = float(os.environ.get("ALERT_INTERVAL", 300))
 FETCH_COUNT = 30                       # how many recent quakes to read each time
-# Alert near the city when a quake is within (max distance km, minimum magnitude) of the city boundary.
-RULES = [(30, 3.0), (75, 4.0), (150, 5.0), (300, 6.0)]
-NAMED_MIN_MAG = 2.5                    # a quake whose location text names Batangas alerts from this magnitude
-PH_MIN_MAG = float(os.environ.get("PH_MIN_MAG", 4.0))   # anywhere in the Philippines
-PH_BOX = (4.5, 21.5, 116.0, 128.0)     # south, north, west, east (rough Philippine area)
+# Only earthquakes that matter in Batangas City are stored and shown, so the
+# alerts table cannot fill up with quakes from the rest of the country:
+#   * magnitude 1.0+ within 30 km of the city boundary (local shaking), or
+#   * magnitude 4.0+ within 100 km (strong enough to be felt in the city).
+# Each pair is (max distance km, minimum magnitude).
+RULES = [(30, 1.0), (100, 4.0)]
 QUAKE_STATUS = {"last_ok": None, "last_error": None, "fetched": 0, "unreadable": 0}
 
 _TIME_FORMATS = ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d %B %Y - %I:%M %p", "%d %B %Y %I:%M %p",
@@ -137,20 +137,15 @@ def make_alert(q, parsed):
     if datetime.now(PHT) - when > timedelta(hours=ACTIVE_HOURS):
         return None
     dist = distance_km(lat, lon)
+    if not any(dist <= d and mag >= m for d, m in RULES):
+        return None                                        # too small or too far from Batangas City
     location = str(q.get("location", "")).strip()
-    needed = [m for d, m in RULES if dist <= d]
-    if "batangas" in location.lower():
-        needed.append(NAMED_MIN_MAG)
-    near = bool(needed) and mag >= min(needed)            # matters for Batangas City itself
-    in_ph = PH_BOX[0] <= lat <= PH_BOX[1] and PH_BOX[2] <= lon <= PH_BOX[3]
-    if not near and not (in_ph and mag >= PH_MIN_MAG):
-        return None
     key = f"{when.isoformat()}|{round(lat, 1)}|{round(lon, 1)}"
     return {"id": hashlib.sha1(key.encode()).hexdigest()[:10], "source": "PHIVOLCS", "kind": "earthquake",
             "magnitude": mag, "depth_km": parse_number(q.get("depth")), "location": location,
             "lat": lat, "lon": lon, "time": when.isoformat(), "distance_km": round(dist, 1),
-            "severity": "warning" if (near and severity(mag, dist) == "warning") or (in_ph and mag >= 5.5) else "advisory",
-            "near": near}
+            "severity": "warning" if severity(mag, dist) == "warning" else "advisory",
+            "near": True}
 
 
 def fetch_quakes():
@@ -341,11 +336,26 @@ def _write_all(con, rows):
                     [(a["id"], a.get("time") or "", db.dumps(a)) for a in unique.values()])
 
 
+def _relevant_quake(a):
+    """True when a stored earthquake still passes the current near-city rules."""
+    try:
+        mag, dist = float(a.get("magnitude")), float(a.get("distance_km"))
+    except (TypeError, ValueError):
+        return False
+    return any(dist <= d and mag >= m for d, m in RULES)
+
+
 def _load():
     """Read the saved alerts. First run: the old data/stores/alerts.json is copied into the database."""
     db.import_json_once("alerts", ALERTS_PATH, lambda con, rows: _write_all(con, [a for a in rows if isinstance(a, dict)]))
     rows = [db.loads(r["data"], {}) for r in db.query("SELECT data FROM alerts ORDER BY time DESC")]
-    ALERTS[:] = [dict(a, kind=a.get("kind", "earthquake")) for a in rows if a and not a.get("test")]   # drop old test alerts
+    # Drop old test rows and earthquakes saved before the near-city rules were tightened.
+    kept = [dict(a, kind=a.get("kind", "earthquake")) for a in rows
+            if a and not a.get("test")
+            and (a.get("kind", "earthquake") != "earthquake" or _relevant_quake(a))]
+    ALERTS[:] = kept
+    if len(kept) != len(rows):
+        _save()                                            # clean the old rows out of the database too
 
 
 def _save():

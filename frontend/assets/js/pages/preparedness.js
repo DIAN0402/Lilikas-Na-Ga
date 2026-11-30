@@ -37,15 +37,6 @@ if (hotBox) hotBox.innerHTML = HOT.groups.map(g => `<p class="contact-group">${e
   `<div class="contact"><div><b>${esc(h.name)}</b><br><small class="muted">${esc(h.note)}</small></div>
     <a class="tel" href="${window.LNG_TEL(h.number)}" aria-label="Call ${esc(h.name)}, ${esc(h.number)}">${icon("phone")}${esc(h.number)}</a></div>`).join("")).join("")
   + (HOT.source ? `<p class="contact-src">Numbers from the ${esc(HOT.source)}. Landlines use area code 043.</p>` : "");
-$("#dl").onclick = () => {
-  const l = LNG.loc();
-  const text = [`LILIKAS NA GA? HOUSEHOLD SAFETY PLAN`, `Area: ${l.label}`, `Printed: ${new Date().toLocaleString()}`, ``,
-    `CHECKLIST`, ...TASKS.map(([id, , t, s]) => `[${done.has(id) ? "x" : " "}] ${t} — ${s}`), ``,
-    `EMERGENCY CONTACTS`, `National emergency hotline: 911`,
-    ...HOT.groups.flatMap(g => g.items.map(h => `${h.name}: ${h.number}`)), `Barangay hall: ____________`,
-    `Household meeting point: ____________`, ``, `This plan is a planning aid. Always follow official instructions.`].join("\n");
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = "lilikas-household-checklist.txt"; a.click();
-};
 $("#faq").innerHTML = FAQ.map(([q, a], i) => `<details ${i ? "" : "open"} style="margin-bottom:10px"><summary class="quote" style="cursor:pointer">“${esc(q)}”</summary><p class="muted serif" style="font-size:12.5px;margin:0 0 6px">${esc(a)}</p></details>`).join("");
 
 renderTasks();
@@ -56,7 +47,10 @@ async function planPdfBlob() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 90000);
   try {
-    const q = new URLSearchParams({ lat: l.lat, lon: l.lon, label: l.label || "Selected place" });
+    const q = new URLSearchParams({
+      lat: l.lat, lon: l.lon, label: l.label || "Selected place",
+      checklist: TASKS.map(t => t[0]).filter(id => done.has(id)).join(","),
+    });
     const res = await fetch(LNG.apiUrl("/api/plan.pdf?" + q), {
       headers: s ? { Authorization: "Bearer " + s.token } : {},
       signal: ctl.signal,
@@ -73,6 +67,29 @@ async function planPdfBlob() {
 }
 function planError(e) {
   return e.name === "AbortError" ? "The map took too long to draw. Please try again." : (e.message || "Could not create the PDF.");
+}
+async function downloadPlan(button, statusEl, filename) {
+  button.disabled = true;
+  if (statusEl) statusEl.textContent = "Preparing your plan... This can take a few seconds while the map is drawn.";
+  try {
+    const blob = await planPdfBlob();
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+    if (statusEl) statusEl.textContent = "Downloaded. Check that the recommended center is still open before you leave.";
+    LNG.toast("Plan PDF downloaded.");
+  } catch (e) {
+    const msg = planError(e);
+    if (statusEl) statusEl.textContent = msg;
+    LNG.toast(msg);
+  } finally {
+    button.disabled = false;
+  }
 }
 $("#print").onclick = async () => {
   const win = window.open("", "_blank");
@@ -96,27 +113,6 @@ $("#print").onclick = async () => {
 };
 const planBtn = $("#dl-plan");
 const planStatus = $("#plan-status");
-planBtn.onclick = async () => {
-  planBtn.disabled = true;
-  planStatus.textContent = "Preparing your plan... This can take a few seconds while the map is drawn.";
-  try {
-    const blob = await planPdfBlob();
-    const href = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = "lilikas-evacuation-plan.pdf";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 10000);
-    planStatus.textContent = "Downloaded. Check that the recommended center is still open before you leave.";
-    LNG.toast("Evacuation plan downloaded.");
-  } catch (e) {
-    const msg = planError(e);
-    planStatus.textContent = msg;
-    LNG.toast(msg);
-  } finally {
-    planBtn.disabled = false;
-  }
-};
+planBtn.onclick = () => downloadPlan(planBtn, planStatus, "lilikas-evacuation-plan.pdf");
+$("#dl").onclick = () => downloadPlan($("#dl"), null, "lilikas-household-checklist.pdf");
 })();

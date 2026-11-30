@@ -94,7 +94,7 @@ def _map_for(lat, lon, label, best, routes):
     return image
 
 
-def make_pdf(user, lat, lon, label):
+def make_pdf(user, lat, lon, label, checklist=None):
     """Build the PDF for a starting point. Also returns the routing plan."""
     try:
         snapshot = centers.snapshot()
@@ -109,7 +109,8 @@ def make_pdf(user, lat, lon, label):
 
     best = _best(plan)
     routes = (plan or {}).get("routes") or []
-    checklist = ((user or {}).get("preferences") or {}).get("checklist") or []
+    if checklist is None:
+        checklist = ((user or {}).get("preferences") or {}).get("checklist") or []
     map_image = _map_for(lat, lon, label, best, routes)
 
     try:
@@ -132,7 +133,11 @@ def init_app(app):
     def api_plan_pdf():
         user = auth.current_user()
         lat, lon, label = _origin_for(request.args, user)
-        checklist = tuple(((user or {}).get("preferences") or {}).get("checklist") or [])
+        raw = request.args.get("checklist")
+        if raw is None:
+            checklist = tuple(((user or {}).get("preferences") or {}).get("checklist") or [])
+        else:
+            checklist = tuple(c for c in raw.split(",") if c in auth.CHECKLIST_IDS)
         key = (round(lat, 5), round(lon, 5), (user or {}).get("id"), checklist)
 
         now = time.time()
@@ -144,7 +149,7 @@ def init_app(app):
                 data = None
         if data is None:
             try:
-                data, _plan = make_pdf(user, lat, lon, label)
+                data, _plan = make_pdf(user, lat, lon, label, checklist)
             except RuntimeError as exc:
                 return jsonify(error=str(exc)), 503
             with _lock:

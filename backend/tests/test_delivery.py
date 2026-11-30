@@ -1,6 +1,7 @@
 """textbee SMS delivery: configuration, request shape and error messages."""
 import json
 import urllib.error
+from datetime import datetime, timezone
 
 import pytest
 
@@ -44,7 +45,7 @@ def _local_alert():
         "id": "local-1", "category": "local", "title": "Local government advisory",
         "summary": "Move to higher ground.", "source": "Batangas City",
         "area": "Batangas City", "level": "advisory", "level_label": "ADVISORY",
-        "evac_order": False, "expired": False, "issued": "2026-11-30T08:00:00+08:00",
+        "evac_order": False, "expired": False, "issued": datetime.now(timezone.utc).isoformat(),
         "steps": [],
     }
 

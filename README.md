@@ -136,7 +136,12 @@ Residents can save contacts for **SMS or email** alerts on **Alerts -> Set up al
 - a local-government advisory (category `local`, or a rain/flood post whose source names a local government unit).
 
 Earthquake, storm and PAGASA rain-forecast items stay on the Alerts page and are never sent by SMS/email.
+Earthquakes are only stored and shown when they can matter in Batangas City: magnitude 1.0+ within 30 km of
+the city boundary, or magnitude 4.0+ within 100 km. Smaller or farther quakes are discarded, so the alerts
+table cannot fill up with events from the rest of the country.
 Delivery is deduplicated per alert/contact/channel; a failed send is retried up to three times in six hours.
+A contact only receives alerts posted after they were saved, so adding a contact never sends a backlog of older
+alerts (and never spends SMS quota on them).
 The background check runs every `ALERT_DISPATCH_INTERVAL` seconds (default 60) when the backend is started with
 `python app.py`.
 
@@ -187,7 +192,7 @@ the account has more than one.
 | Staff: `GET/POST /api/admin/guides`, `PUT/DELETE /api/admin/guides/<id>` | Guide library (Alert officer or City admin) |
 | Staff: `GET /api/admin/staff`, `POST /api/admin/staff`, `PUT /api/admin/staff/<id>` | Staff accounts (changes need City admin) |
 | `X-Admin-Key: <admin key>` | Backup for scripts and tests; acts as a city admin |
-| `GET /api/plan.pdf?lat&lon&label` | Two-page evacuation plan PDF (map, route, checklist, emergency numbers) |
+| `GET /api/plan.pdf?lat&lon&label[&checklist=id,id]` | Two-page evacuation plan PDF (map, route, checklist, emergency numbers); the checklist of a signed-in account is used unless ids are passed |
 | `GET /api/alert-delivery/status` | Which SMS/email channels are configured (no secrets) |
 | `GET/POST /api/me/alert-contacts`, `DELETE /api/me/alert-contacts/<id>`, `POST /api/me/alert-contacts/<id>/test` | Manage the signed-in resident's alert contacts |
 | `GET /api/me/alert-deliveries` | Recent automated SMS/email attempts for the signed-in resident |
