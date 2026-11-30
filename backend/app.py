@@ -18,6 +18,7 @@ import os
 import secrets
 
 from flask import Flask, jsonify, request, send_from_directory
+from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 import admin_api
