@@ -1,7 +1,8 @@
 """Email and SMS delivery for automated alerts.
 
-Email uses Python's standard SMTP client. SMS uses either a generic webhook
-(the simplest way to connect a local gateway) or Twilio's REST API. No extra
+Email uses Python's standard SMTP client. SMS uses a generic webhook (the
+simplest way to connect a local gateway), textbee (open source; free plan
+sends through an Android phone's own SIM) or Twilio's REST API. No extra
 Python package is needed.
 
 Settings (environment variables / backend/.env):
@@ -18,7 +19,11 @@ Settings (environment variables / backend/.env):
     SMS_WEBHOOK_URL      POST {"to", "message", ...} to your SMS gateway
     SMS_WEBHOOK_TOKEN    optional bearer token for that webhook
 
-    TWILIO_ACCOUNT_SID   used when SMS_WEBHOOK_URL is not set
+    TEXTBEE_API_KEY      textbee.dev API key (free plan: 50 SMS/day)
+    TEXTBEE_DEVICE_ID    optional Android device id to send from
+    TEXTBEE_BASE_URL     optional, default https://api.textbee.dev/api/v1
+
+    TWILIO_ACCOUNT_SID   used when no webhook or textbee key is set
     TWILIO_AUTH_TOKEN
     TWILIO_FROM_NUMBER
 
@@ -80,8 +85,14 @@ def twilio_settings():
             "from": _env("TWILIO_FROM_NUMBER")}
 
 
+def textbee_settings():
+    return {"key": _env("TEXTBEE_API_KEY"),
+            "device": _env("TEXTBEE_DEVICE_ID"),
+            "base": _env("TEXTBEE_BASE_URL", "https://api.textbee.dev/api/v1").rstrip("/")}
+
+
 def sms_configured():
-    if _env("SMS_WEBHOOK_URL"):
+    if _env("SMS_WEBHOOK_URL") or _env("TEXTBEE_API_KEY"):
         return True
     t = twilio_settings()
     return bool(t["sid"] and t["token"] and t["from"])
@@ -95,7 +106,12 @@ def status():
     """Safe status for the browser: whether each channel can send, and what to set."""
     email_ok = email_configured()
     sms_ok = sms_configured()
-    sms_provider = "Webhook" if _env("SMS_WEBHOOK_URL") else "Twilio" if sms_ok else None
+    if _env("SMS_WEBHOOK_URL"):
+        sms_provider = "Webhook"
+    elif _env("TEXTBEE_API_KEY"):
+        sms_provider = "textbee"
+    else:
+        sms_provider = None
     return {
         "email": {
             "configured": email_ok,
@@ -107,8 +123,8 @@ def status():
             "configured": sms_ok,
             "provider": sms_provider,
             "hint": None if sms_ok else
-            "Set SMS_WEBHOOK_URL for any SMS gateway, or TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and "
-            "TWILIO_FROM_NUMBER in backend/.env, then restart the backend.",
+            "Set TEXTBEE_API_KEY for the free textbee plan"
+            "then restart the backend.",
         },
     }
 
@@ -169,8 +185,21 @@ def _e164_ph(number):
     return "+63" + digits
 
 
+def _textbee_error(exc):
+    """A safe DeliveryError for one textbee HTTP status."""
+    if exc.code == 401:
+        return DeliveryError("textbee rejected the API key. Check TEXTBEE_API_KEY in backend/.env.")
+    if exc.code == 429:
+        return DeliveryError("textbee's daily or monthly free-plan limit is used up. "
+                             "Messages will resume when the limit resets.")
+    if exc.code == 400:
+        return DeliveryError("textbee could not queue this message. Check TEXTBEE_DEVICE_ID "
+                             "and that the Android phone is online.")
+    return DeliveryError(f"textbee returned HTTP {exc.code}.")
+
+
 def send_sms(to, body):
-    """Send one SMS through the configured webhook or Twilio. Raises DeliveryError."""
+    """Send one SMS through the configured webhook, textbee or Twilio. Raises DeliveryError."""
     webhook = _env("SMS_WEBHOOK_URL")
     if webhook:
         payload = {
@@ -195,9 +224,30 @@ def send_sms(to, body):
             raise DeliveryError(f"The SMS gateway could not be reached: {exc}") from exc
         return
 
+    tb = textbee_settings()
+    if tb["key"]:
+        payload = {"recipients": [_e164_ph(to)], "message": body}
+        if tb["device"]:
+            payload["deviceId"] = tb["device"]
+        req = urllib.request.Request(tb["base"] + "/gateway/send-sms",
+                                     data=json.dumps(payload).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "Accept": "application/json",
+                                              "x-api-key": tb["key"],
+                                              "User-Agent": "LilikasNaGa/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                resp.read(4096)
+        except urllib.error.HTTPError as exc:
+            raise _textbee_error(exc) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise DeliveryError(f"textbee could not be reached: {exc}") from exc
+        return
+
     t = twilio_settings()
     if not (t["sid"] and t["token"] and t["from"]):
-        raise DeliveryError("SMS delivery is not set up yet. Add SMS_WEBHOOK_URL or Twilio settings to backend/.env.")
+        raise DeliveryError("SMS delivery is not set up yet. Add SMS_WEBHOOK_URL, TEXTBEE_API_KEY "
+                            "or Twilio settings to backend/.env.")
 
     url = f"https://api.twilio.com/2010-04-01/Accounts/{t['sid']}/Messages.json"
     form = urllib.parse.urlencode({"To": _e164_ph(to), "From": t["from"], "Body": body}).encode()

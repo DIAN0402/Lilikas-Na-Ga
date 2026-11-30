@@ -146,10 +146,23 @@ To turn delivery on, add one of these groups to `backend/.env`, then restart:
 |---|---|
 | Email (SMTP) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (Gmail needs an App Password) |
 | SMS webhook | `SMS_WEBHOOK_URL` and optional `SMS_WEBHOOK_TOKEN`; the backend POSTs JSON `{to, to_e164, message}` |
+| SMS via textbee | `TEXTBEE_API_KEY` (free plan: 50 SMS/day, 300/month); optional `TEXTBEE_DEVICE_ID`, `TEXTBEE_BASE_URL`. Open source; sends through an Android phone's own SIM |
 | SMS via Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` |
 
 `GET /api/alert-delivery/status` shows which channels are ready without exposing any secret. Until a channel is
 configured, the contact form still saves contacts and the test button explains what is missing.
+
+### textbee free plan (SMS without a carrier contract)
+
+1. Register at <https://app.textbee.dev/register> (no credit card) and install the textbee app on an Android phone.
+2. Pair the phone with the account, then copy the API key from the dashboard.
+3. Put `TEXTBEE_API_KEY=<key>` in `backend/.env` and restart the backend.
+4. On **Alerts -> Set up alert contacts**, add an SMS contact and press **Send test** to check it.
+
+Every alert goes to the mobile numbers saved in the `alert_contacts` table (the backend converts `09xxxxxxxxx`
+to `+639xxxxxxxxx` for textbee). The free plan allows one paired phone, 50 SMS per day and 300 per month; if the
+limit runs out, sends fail with a clear message and resume after the reset. `TEXTBEE_DEVICE_ID` picks a phone when
+the account has more than one.
 
 ## API
 | Endpoint | Purpose |
@@ -225,5 +238,5 @@ route scoring, the alert sources and the privacy notes.
 - Evacuation centers are **sample data** and capacity is simulated (`centers.py`).
 - Reports contain location and health details: add a consent notice, limit who can read them, delete old ones.
 - Staff log in with their own accounts. Keep the admin key secret (it can create the first admin), and use HTTPS for anything public.
-- SMS/email delivery needs real SMTP or gateway/Twilio credentials in `backend/.env`; without them the app saves contacts but reports the channel as not set up.
+- SMS/email delivery needs real SMTP, SMS-gateway, textbee or Twilio credentials in `backend/.env`; without them the app saves contacts but reports the channel as not set up.
 - Hazard results, routes and alerts are planning aids, not official advisories.

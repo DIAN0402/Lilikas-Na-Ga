@@ -49,6 +49,7 @@ def test_alert_contacts_need_login_and_validate(client):
 def test_delivery_status_and_unconfigured_test(client, monkeypatch):
     monkeypatch.delenv("SMTP_HOST", raising=False)
     monkeypatch.delenv("SMS_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("TEXTBEE_API_KEY", raising=False)
     monkeypatch.delenv("TWILIO_ACCOUNT_SID", raising=False)
     status = client.get("/api/alert-delivery/status").get_json()
     assert set(status["channels"]) == {"email", "sms"}
