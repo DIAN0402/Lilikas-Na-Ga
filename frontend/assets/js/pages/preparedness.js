@@ -91,28 +91,8 @@ async function downloadPlan(button, statusEl, filename) {
     button.disabled = false;
   }
 }
-$("#print").onclick = async () => {
-  const win = window.open("", "_blank");
-  try {
-    const href = URL.createObjectURL(await planPdfBlob());
-    if (win) {
-      win.location.href = href;
-      setTimeout(() => URL.revokeObjectURL(href), 60000);
-    } else {
-      const a = document.createElement("a");
-      a.href = href;
-      a.download = "lilikas-evacuation-plan.pdf";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(href), 10000);
-    }
-  } catch (e) {
-    const msg = e.name === "AbortError" ? planError(e) : (e.message || "Could not open the plan. Try Download plan PDF instead.");
-    LNG.toast(msg);
-    if (win) win.close();
-  }
-};
 const planBtn = $("#dl-plan");
 const planStatus = $("#plan-status");
 planBtn.onclick = () => downloadPlan(planBtn, planStatus, "lilikas-evacuation-plan.pdf");
-$("#dl").onclick = () => downloadPlan($("#dl"), null, "lilikas-household-checklist.pdf");
+$("#dl").onclick = () => downloadPlan($("#dl"), null, "lilikas-evacuation-plan.pdf");
 })();
