@@ -49,7 +49,6 @@
         Only those two kinds of messages are sent to these contacts.</p>
     </div>
     <div class="body">
-      <div id="delivery-status"></div>
       <div id="contacts-guest" hidden>
         <div class="notice warn"><i data-icon="lock"></i><span>Log in to add and manage alert contacts.</span></div>
         <div class="actions"><a class="btn primary" href="login.html?next=alert-preferences.html">Log in</a></div>
@@ -123,20 +122,8 @@
 /* SMS / email alert contacts: only evacuation orders and local-government advisories. */
 (() => {
   "use strict";
-  const { $, esc, icon, api, user, toast } = LNG;
+  const { $, esc, api, user, toast } = LNG;
   const signed = !!user();
-
-  function renderStatus(st) {
-    const c = (st && st.channels) || {};
-    $("#delivery-status").innerHTML = [["email", "Email"], ["sms", "SMS"]].map(([key, label]) => {
-      const ch = c[key] || {};
-      return `<div class="notice ${ch.configured ? "ok" : "warn"}" style="margin-bottom:8px">
-        ${icon(ch.configured ? "checkCircle" : "info")}
-        <span><b>${label}:</b> ${ch.configured
-          ? `ready${ch.provider ? " via " + esc(ch.provider) : ""}.`
-          : `not set up yet. ${esc(ch.hint || "Ask the administrator to configure delivery.")}`}</span></div>`;
-    }).join("");
-  }
 
   function renderContacts(list) {
     $("#contact-list").innerHTML = list.length
@@ -157,14 +144,9 @@
         <div class="contact">
           <div><b>${esc(r.alert_title || "Alert")}</b><br>
             <small class="muted">${esc(r.contact_name)} · ${esc(r.contact_address)} · ${r.channel === "sms" ? "SMS" : "Email"}</small></div>
-          <span class="badge ${r.status === "sent" ? "ok" : "warn"}" title="${esc(r.detail || "")}">${r.status === "sent" ? "Sent" : "Failed"}</span>
+          <span class="badge ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "Sent" : "Failed"}</span>
         </div>`).join("")
       : "";
-  }
-
-  async function loadStatus() {
-    try { renderStatus(await api("/api/alert-delivery/status")); }
-    catch (e) { $("#delivery-status").innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
   }
 
   async function loadContacts() {
@@ -212,7 +194,6 @@
     };
   }
 
-  loadStatus();
   loadContacts();
 })();
 </script>

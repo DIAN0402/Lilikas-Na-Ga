@@ -31,7 +31,7 @@ const WX_SVG = {
 function chart(week) {
   const todayIso = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);          // Philippine date
   const days = (week || []).filter(d => d.date >= todayIso).slice(0, 7);
-  if (!days.length || days.every(d => d.t_max == null)) return `<p class="note">The 7-day forecast is not available right now.</p>`;
+  if (!days.length || days.every(d => d.t_max == null)) return `<p class="note">No 7-day forecast to show right now.</p>`;
   const cols = days.map((d, i) => {
     const [ic, name] = WX(d.code), dt = new Date(d.date + "T00:00");
     const label = i === 0 ? "Today" : DAY[dt.getDay()];
@@ -97,7 +97,7 @@ function renderRain(d, w) {
   $("#rain-body").innerHTML = `
     ${d.rain.heavy ? `<span class="badge warn" style="margin-top:10px">${icon("rain")} Heavy rain</span>` : mm ? `<span class="badge info" style="margin-top:10px">Light rain</span>` : `<span class="badge ok" style="margin-top:10px">No rain now</span>`}
     <div class="big">${mm == null ? "–" : mm}<small> mm</small></div>
-    <div class="muted serif" style="font-size:12px">${mm == null ? "Rain data is not available right now" : "over the last 3 hours"}</div>
+    <div class="muted serif" style="font-size:12px">${mm == null ? "No rain total for the last 3 hours" : "over the last 3 hours"}</div>
     ${chart(d.rain.week)}
     <p class="note">Rain can increase flood risk in susceptible areas. Stay alert to changing conditions.</p>`;
 }
@@ -110,9 +110,9 @@ async function renderWhy(d) {
   const box = $("#why-text");
   try {
     const x = await api("/api/assist/explain", { method: "POST", body: { level: d.risk.label, facts, lang: LNG.lang() } });
-    box.innerHTML = `${esc(x.text)}<small>${x.engine === "model" ? "Explained by Lilikas Assist AI from the evidence above." : "Explained by fixed rules."} AI explains the evidence; it does not issue evacuation orders.</small>`;
+    box.innerHTML = `${esc(x.text)}<small>This explanation uses the evidence above; it does not issue evacuation orders.</small>`;
   } catch {
-    box.textContent = "This level combines hazard and rainfall inputs. AI explains the evidence; it does not issue evacuation orders.";
+    box.textContent = "This level combines hazard and rainfall inputs. It explains the evidence; it does not issue evacuation orders.";
   }
 }
 

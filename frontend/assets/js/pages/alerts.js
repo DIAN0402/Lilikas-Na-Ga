@@ -46,14 +46,8 @@ function renderDetail(a) {
       ${a.advisory_url ? `<a class="btn" href="${esc(a.advisory_url)}" target="_blank" rel="noopener">About this source ${icon("ext")}</a>` : `<a class="btn" href="methodology.html#alerts">About this source</a>`}</div>`;
   LNG.applyI18n(el);
 }
-function renderStatus(d) {
-  const msgs = [];
-  if (d.status && d.status.last_error) msgs.push("Earthquake feed: " + d.status.last_error);
-  if (d.storm_status && d.storm_status.last_error) msgs.push("Storm feed: " + d.storm_status.last_error);
-  $("#feed-status").innerHTML = msgs.length ? `<div class="notice warn" style="margin-bottom:14px">${icon("info")}<span>Some alert sources are not available, so this list may be incomplete. ${msgs.map(esc).join(" ")}</span></div>` : "";
-}
 async function load() {
-  try { const d = await api("/api/feed"); feed = d.alerts || []; renderStatus(d); render(); }
+  try { const d = await api("/api/feed"); feed = d.alerts || []; render(); }
   catch (e) { $("#list").innerHTML = `<div class="card pad"><div class="notice warn">${esc(e.message)}</div></div>`; $("#detail").innerHTML = ""; }
 }
 function notifState() {
