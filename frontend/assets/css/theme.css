@@ -96,7 +96,7 @@ a.pill, a.label { text-decoration: none; }
 /* ---------- forms */
 .field { display: grid; gap: 6px; margin-bottom: 14px; }
 .field > span { font-size: 12px; font-weight: 700; }
-.input { width: 100%; border: 1px solid #e3d6d6; border-radius: 8px; padding: 10px 12px; background: #fff; font-size: 13px; }
+.input { width: 100%; border: 1px solid #e3d6d6; border-radius: 8px; padding: 10px 12px; background: #fff; color: var(--navy); font-weight: 400; color-scheme: light; font-size: 13px; }
 .input:focus { border-color: var(--red); outline: none; box-shadow: 0 0 0 3px rgb(211 47 47 / 15%); }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--red); margin: 1px 0 0; flex: none; }

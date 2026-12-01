@@ -111,7 +111,19 @@ async function refresh() {
 }
 
 function setYou(fit) { const l = LNG.loc(); kit.setYou(l.lat, l.lon); chosen = null; plan = null; fetchPlan(fit); }
-kit.map.on("click", e => LNG.setLoc({ lat: e.latlng.lat, lon: e.latlng.lng, label: "Pinned spot", source: "manual" }));
+let pinCheck = 0;
+kit.map.on("click", async e => {
+  const my = ++pinCheck, { lat, lng } = e.latlng;
+  try {
+    if (!await LNG.isWithinCityBoundary(lat, lng)) {
+      if (my === pinCheck) LNG.toast("This point is outside Batangas City and is not covered. Choose a location inside the city boundary.");
+      return;
+    }
+    if (my === pinCheck) LNG.setLoc({ lat, lon: lng, label: "Pinned spot", source: "manual" });
+  } catch {
+    if (my === pinCheck) LNG.toast("Could not verify this point is inside Batangas City. Check your connection and try again.");
+  }
+});
 LNG.on("location", () => setYou(true));
 
 (async () => {
