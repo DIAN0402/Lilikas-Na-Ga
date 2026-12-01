@@ -101,7 +101,7 @@ async function refresh() {
   centers = n.map(x => { const c = centers.find(y => y.id === x.id); return c ? Object.assign(c, x) : x; });
   if (!centers.includes(sel)) sel = centers.find(c => c.status === "open") || centers[0] || null;
   const t = n.map(x => x.updated).filter(Boolean).sort().pop();
-  $("#live").textContent = "● Live (simulated)" + (t ? " · updated " + t : "");
+  $("#live").textContent = "● Live" + (t ? " · updated " + t : "");
   render();
   // capacity changes live: if the recommended center filled up or closed, plan again right away
   if (plan && plan.recommended_id && Date.now() - lastPlanAt > 4000) {
@@ -111,19 +111,8 @@ async function refresh() {
 }
 
 function setYou(fit) { const l = LNG.loc(); kit.setYou(l.lat, l.lon); chosen = null; plan = null; fetchPlan(fit); }
-let pinCheck = 0;
-kit.map.on("click", async e => {
-  const my = ++pinCheck, { lat, lng } = e.latlng;
-  try {
-    if (!await LNG.isWithinCityBoundary(lat, lng)) {
-      if (my === pinCheck) LNG.toast("This point is outside Batangas City and is not covered. Choose a location inside the city boundary.");
-      return;
-    }
-    if (my === pinCheck) LNG.setLoc({ lat, lon: lng, label: "Pinned spot", source: "manual" });
-  } catch {
-    if (my === pinCheck) LNG.toast("Could not verify this point is inside Batangas City. Check your connection and try again.");
-  }
-});
+// Clicking the map no longer moves "Your location": the place is chosen only from the location picker in the top bar
+// (which checks the Batangas City boundary). The map still pans, zooms and lets you tap a center to plan a route.
 LNG.on("location", () => setYou(true));
 
 (async () => {

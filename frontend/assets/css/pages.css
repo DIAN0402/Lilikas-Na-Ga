@@ -162,6 +162,11 @@
   .risk h2 { font-size: 26px; }
   .risk .tiles { display: grid; }
   .mapgrid .map { height: 360px; }
+}
+@media (min-width: 701px) {   /* tablets and desktops: the tag sits just above the heading, never on top of it (card size unchanged) */
+  .risk .help-tag { position: static; align-self: flex-start; margin-bottom: 14px; }
+}
+@media (max-width: 900px) {
   .danger { flex-wrap: wrap; }
   .danger .btn { margin-left: 0; width: 100%; }
   .route-grid { padding: 6px 18px 20px; }

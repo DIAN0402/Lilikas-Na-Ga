@@ -19,9 +19,12 @@ import io
 import json
 import logging
 import math
+import os
+import tempfile
 import threading
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -48,7 +51,7 @@ except OSError:
     import tempfile
     from pathlib import Path
     TILE_DIR = Path(tempfile.gettempdir()) / "lilikas-tiles"
-TILE_TIMEOUT = 4.0
+TILE_TIMEOUT = 8.0                # hosted servers (Vercel) can be slow to reach the tile server
 TILE_WORKERS = 8
 MAX_TILE_FILES = 1500            # the cache is pruned to about this size
 USE_TILES = True                 # tests turn this off so they never hit the network
@@ -175,16 +178,19 @@ def _fetch_tile(z, x, y):
     try:
         with urllib.request.urlopen(req, timeout=TILE_TIMEOUT) as resp:
             data = resp.read(262_144)
-        if not data.startswith(b"\x89PNG"):
-            return None
+    except Exception:
+        return None
+    if not data.startswith(b"\x89PNG"):
+        return None
+    try:                               # caching is optional: hosted servers (Vercel) have a read-only disk
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
         _note_write()
-        return z, x, y, data
     except Exception:
-        return None
+        pass
+    return z, x, y, data
 
 
 def _streets(zoom, left, top, width, height):
@@ -202,8 +208,9 @@ def _streets(zoom, left, top, width, height):
         for res in pool.map(lambda t: _fetch_tile(*t), jobs):
             if res:
                 got[(res[0], res[1], res[2])] = res[3]
-    if len(got) != len(jobs):
-        return None                    # any missing tile: draw without streets
+    if not got:
+        return None                    # no tiles at all: draw without streets
+    # a few missing tiles only leave plain land there; the rest of the streets are still drawn
 
     img = Image.new("RGB", (width, height), LAND)
     try:
