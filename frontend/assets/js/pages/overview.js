@@ -125,11 +125,49 @@ async function renderMap(d) {
   try { const cs = await api("/api/centers"); kit.setCenters(cs, { recommended: d.center && d.center.id, labels: false }); } catch { /* pins are optional */ }
 }
 
+function classifyRain(mmPerHour) {
+  const cls = [[0.1, "none", "No rain"], [2.5, "light", "Light rain"], [7.5, "moderate", "Moderate rain"], [15.0, "heavy", "Heavy rain"], [30.0, "intense", "Intense rain"], [Infinity, "torrential", "Torrential rain"]];
+  return cls.find(c => mmPerHour < c[0]).slice(1);
+}
+async function fetchWeatherDirect(lat, lon) {
+  const q = new URLSearchParams({
+    latitude: lat, longitude: lon, timezone: "auto", hourly: "precipitation",
+    daily: "precipitation_sum,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    past_days: 7, forecast_days: 8, current: "precipitation,temperature_2m",
+  });
+  const res = await fetch("https://api.open-meteo.com/v1/forecast?" + q, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error("weather " + res.status);
+  const data = await res.json();
+  if (!data || data.error || !data.hourly || !data.daily) throw new Error("bad weather");
+  const times = data.hourly.time || [];
+  const mm = (data.hourly.precipitation || []).map(v => +v || 0);
+  const nowIso = data.current && data.current.time ? data.current.time : times[times.length - 1];
+  let last = 0; for (let i = 0; i < times.length; i++) { if (times[i] <= nowIso) last = i; else break; }
+  const window = mm.slice(Math.max(0, last - 2), last + 1);
+  const peak = window.length ? Math.max(...window) : 0;
+  const [cls, label] = classifyRain(peak);
+  const today = (nowIso || "").slice(0, 10);
+  const daily = (data.daily.time || []).map((d, i) => ({
+    date: d,
+    mm: Math.round(((data.daily.precipitation_sum || [])[i] || 0) * 10) / 10,
+    kind: d < today ? "past" : d === today ? "today" : "forecast",
+    code: (data.daily.weather_code || [])[i],
+    t_max: (data.daily.temperature_2m_max || [])[i] == null ? null : Math.round((data.daily.temperature_2m_max || [])[i]),
+    t_min: (data.daily.temperature_2m_min || [])[i] == null ? null : Math.round((data.daily.temperature_2m_min || [])[i]),
+    rain_chance: (data.daily.precipitation_probability_max || [])[i],
+  }));
+  return { rain: { class: cls, label }, temp_now: data.current && data.current.temperature_2m != null ? Math.round(data.current.temperature_2m) : null, daily };
+}
+async function loadWeather(lat, lon) {
+  try { return await api(`/api/weather?lat=${lat}&lon=${lon}`, { timeout: 20000 }); }
+  catch { try { return await fetchWeatherDirect(lat, lon); } catch { return null; } }
+}
+
 async function load() {
   const my = ++seq, l = LNG.loc();
   greet();
   $("#greet-sub").textContent = `Here's your risk snapshot for ${l.label}, and the next steps you can take.`;
-  const weatherJob = api(`/api/weather?lat=${l.lat}&lon=${l.lon}`, { timeout: 20000 }).catch(() => null);   // in parallel
+  const weatherJob = loadWeather(l.lat, l.lon);   // in parallel; falls back to direct Open-Meteo if backend is unavailable
   let d;
   try { d = await api(`/api/overview?lat=${l.lat}&lon=${l.lon}`, { timeout: 30000 }); }
   catch (e) {
@@ -161,7 +199,7 @@ let rainAt = Date.now();
 function refreshRain() {
   if (!lastD) return;
   const l = LNG.loc(), my = seq; rainAt = Date.now();
-  api(`/api/weather?lat=${l.lat}&lon=${l.lon}`, { timeout: 20000 }).then(w => { if (my === seq && w) renderRain(lastD, w); }).catch(() => {});
+  loadWeather(l.lat, l.lon).then(w => { if (my === seq && w) renderRain(lastD, w); });
 }
 setInterval(() => { if (!document.hidden) refreshRain(); }, RAIN_EVERY);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - rainAt >= RAIN_EVERY) refreshRain(); });
