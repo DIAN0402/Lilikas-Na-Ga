@@ -55,11 +55,7 @@ async function planPdfBlob() {
       headers: s ? { Authorization: "Bearer " + s.token } : {},
       signal: ctl.signal,
     });
-    if (!res.ok) {
-      let msg = `Could not create the PDF (${res.status}).`;
-      try { const d = await res.json(); if (d && d.error) msg = d.error; } catch { /* not JSON */ }
-      throw new Error(msg);
-    }
+    if (!res.ok) throw new Error("Could not create the PDF. Please try again.");
     return await res.blob();
   } finally {
     clearTimeout(timer);

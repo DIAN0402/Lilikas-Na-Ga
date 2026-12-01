@@ -8,7 +8,7 @@ const next = /^[a-z-]+\.html([?#].*)?$/.test(nextRaw) ? nextRaw : "overview.html
 $("#swap").href += "?next=" + encodeURIComponent(next);
 const err = m => { const e = $("#err"); e.hidden = !m; e.textContent = m || ""; };
 $$("[data-show]").forEach(b => b.onclick = () => { const i = b.previousElementSibling, show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show"; });
-const f = $("#forgot"); if (f) f.onclick = e => { e.preventDefault(); LNG.toast("Password reset needs an email/SMS service, which is not set up yet."); };
+const f = $("#forgot"); if (f) f.onclick = e => { e.preventDefault(); LNG.toast("To reset your password, contact the city team."); };
 $$("[data-lang]").forEach(b => b.onclick = () => LNG.setLang(b.dataset.lang));
 // Pre-fill the Barangay box only with a real barangay name, never with coordinates or "Pinned spot" (the backend
 // refuses those too, so they cannot end up in the admin site's "Residents by barangay").

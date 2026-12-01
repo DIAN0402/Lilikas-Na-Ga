@@ -46,12 +46,8 @@ function renderDetail(a) {
       ${a.advisory_url ? `<a class="btn" href="${esc(a.advisory_url)}" target="_blank" rel="noopener">About this source ${icon("ext")}</a>` : `<a class="btn" href="methodology.html#alerts">About this source</a>`}</div>`;
   LNG.applyI18n(el);
 }
-function renderStatus() {
-  // Feed problems (missing keys, unreachable sources) are shown to staff on the admin site's Settings page, not here.
-  $("#feed-status").innerHTML = "";
-}
 async function load() {
-  try { const d = await api("/api/feed"); feed = d.alerts || []; renderStatus(d); render(); }
+  try { const d = await api("/api/feed"); feed = d.alerts || []; render(); }
   catch (e) { $("#list").innerHTML = `<div class="card pad"><div class="notice warn">${esc(e.message)}</div></div>`; $("#detail").innerHTML = ""; }
 }
 function notifState() {

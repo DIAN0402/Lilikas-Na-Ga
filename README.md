@@ -104,7 +104,7 @@ python serve.py 5174 admin
 (`python -m http.server 5173 --directory frontend` also works; `serve.py` just stops browsers from caching old files.)
 
 Open the sites as **`http://127.0.0.1:5173`** and **`http://127.0.0.1:5174`**, not `localhost`: newer Chrome versions can
-block a `localhost` page from calling the API at `127.0.0.1:5000`, which shows as "Can't reach the Lilikas server".
+block a `localhost` page from calling the API at `127.0.0.1:5000`, which shows as a connection error.
 
 The startup lines tell you everything is connected:
 

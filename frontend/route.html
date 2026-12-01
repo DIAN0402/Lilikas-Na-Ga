@@ -52,7 +52,7 @@
     let c = r.center; try { c = (await api("/api/centers")).find(x => x.id === to) || c; } catch {}
     kit.setYou(l.lat, l.lon); kit.setRoute([r], to); kit.setCenters([c], { selected: to, labels: true }); kit.fit([[l.lat, l.lon], ...r.geometry]);
     const road = r.geometry_type === "road";
-    $("#geom").lastChild.textContent = road ? "Road geometry from OpenStreetMap. It cannot see flooding, closures or traffic." : "Geometry only: a straight-line estimate, because the road-routing service could not be reached.";
+    $("#geom").lastChild.textContent = road ? "Road geometry from OpenStreetMap. It cannot see flooding, closures or traffic." : "Geometry only: a straight-line estimate.";
     $("#fresh").textContent = `Information freshness: center numbers ${c.updated ? "updated " + c.updated : "from the last update"} (simulated for the demo).`;
     const dest = `${c.lat},${c.lon}`, from = `${l.lat},${l.lon}`;
     $("#dest").innerHTML = `<span class="badge ${c.status}">${icon("checkCircle")} ${esc(c.status)}</span><br><span class="center-name">${esc(c.name)}</span>
