@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hazard map & centers · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <div class="work">
+    <header class="top" id="top"></header>
+    <main class="content">
+      <div class="intro"><div><h1>Hazard map &amp; centers</h1><p>Keep evacuation centers up to date. Residents see changes right away.</p></div><div class="actions" id="actions"></div></div>
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Batangas City</h2><div class="chips" id="layers"></div></div>
+        <div class="map" id="map"></div>
+        <div class="card-head"><div class="legend"><span><i style="background:#1e9e5a"></i>Open</span><span><i style="background:#d32f2f"></i>Full</span>
+          <span><i style="background:#f2a33a"></i>Unavailable</span><span><i style="background:#59627a"></i>Closed</span>
+          <span><i style="background:#4f8fd0"></i>Flood zones</span><span><i style="background:#d79b3b"></i>Landslide zones</span></div></div>
+      </section>
+      <section class="card flush"><div class="card-head"><h2 class="card-title">Evacuation centers</h2><span id="opencount"></span></div>
+        <p class="muted serif" style="margin:6px 0 0;font-size:13px">Update the people checked in and the status by hand. Residents see each change right away.</p>
+        <div id="ctable"></div></section>
+      <section class="card" id="addcard" hidden>
+        <div class="card-head"><h2 class="card-title">Add an evacuation center</h2><button class="btn sm quiet" id="addclose"><i data-icon="x"></i>Close</button></div>
+        <p class="muted serif" style="margin:0;font-size:13px">Click the place on the map above to fill in the location. It must be inside Batangas City.</p>
+        <div class="row3">
+          <label class="field"><span>Name</span><input id="n-name" maxlength="80" placeholder="Wawa Elementary School"></label>
+          <label class="field"><span>Latitude</span><input id="n-lat" type="number" step="any" placeholder="13.7565"></label>
+          <label class="field"><span>Longitude</span><input id="n-lon" type="number" step="any" placeholder="121.0583"></label>
+          <label class="field"><span>Capacity (people)</span><input id="n-cap" type="number" min="1" placeholder="120"></label>
+          <label class="field"><span>Starting status</span><select id="n-status"><option value="open">Open</option><option value="closed">Closed</option><option value="unavailable">Unavailable</option></select></label>
+          <label class="field"><span>Contact (optional)</span><input id="n-contact" maxlength="120" placeholder="Name and phone"></label>
+        </div>
+        <div class="chips"><span class="label">Facilities</span>
+          <label class="check"><input type="checkbox" class="fac" value="Toilets"> Toilets</label><label class="check"><input type="checkbox" class="fac" value="Water"> Water</label><label class="check"><input type="checkbox" class="fac" value="Step-free entry"> Step free entry</label></div>
+        <div class="actions"><button class="btn primary" id="add"><i data-icon="plus"></i>Add center</button><span class="msg" id="addmsg"></span></div>
+      </section>
+    </main>
+    <footer class="foot"></footer>
+  </div>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/vendor/leaflet/leaflet.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/centers.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+{
+  "source": "Batangas City Government website (batangascity.gov.ph, city government directory, Emergency Hotlines), updated 30 March 2026",
+  "national_emergency": "911",
+  "hotlines": [
+    {
+      "group": "Rescue and disaster",
+      "name": "City Disaster Risk Reduction and Management Office (CDRRMO)",
+      "note": "Rescue and disaster response · 24/7 · Brgy. Bolbok",
+      "number": "(043) 702-3902"
+    },
+    {
+      "group": "Rescue and disaster",
+      "name": "Mayor's Action Center hotline",
+      "note": "24/7 mobile",
+      "number": "0999-222-6626"
+    },
+    {
+      "group": "Rescue and disaster",
+      "name": "Mayor's Action Center",
+      "note": "Landline",
+      "number": "(043) 786-1920"
+    },
+    {
+      "group": "Fire and police",
+      "name": "Bureau of Fire Protection (BFP) Batangas City",
+      "note": "Fire and rescue",
+      "number": "(043) 425-7163"
+    },
+    {
+      "group": "Fire and police",
+      "name": "Philippine National Police (PNP) Batangas City",
+      "note": "Police",
+      "number": "(043) 702-1974"
+    },
+    {
+      "group": "Medical",
+      "name": "Batangas Medical Center",
+      "note": "Hospital",
+      "number": "(043) 723-0911"
+    },
+    {
+      "group": "Medical",
+      "name": "Nazareth Hospital",
+      "note": "Hospital",
+      "number": "(043) 723-4144"
+    },
+    {
+      "group": "Medical",
+      "name": "City Health Office",
+      "note": "Health concerns",
+      "number": "(043) 723-8890"
+    },
+    {
+      "group": "Medical",
+      "name": "Philippine Red Cross",
+      "note": "Batangas City",
+      "number": "0951-282-0000"
+    },
+    {
+      "group": "Welfare and protection",
+      "name": "City Social Welfare and Development Office (CSWDO)",
+      "note": "Relief and evacuee assistance",
+      "number": "(043) 723-2357"
+    },
+    {
+      "group": "Welfare and protection",
+      "name": "VAWC Batangas City",
+      "note": "Violence against women and children",
+      "number": "0956-826-7017"
+    }
+  ]
+}

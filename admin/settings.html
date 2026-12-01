@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <div class="work">
+    <header class="top" id="top"></header>
+    <main class="content">
+      <div class="intro"><div><h1>Settings</h1><p>Your account and how the system is running.</p></div><div class="actions" id="actions"></div></div>
+      <section class="split">
+        <div class="col">
+          <div class="card"><div class="card-head"><h2 class="card-title">System status</h2><button class="btn sm" id="aitest"><i data-icon="zap"></i>Test the AI now</button></div>
+            <div id="sys"></div><span class="msg" id="aiout"></span></div>
+        </div>
+        <div class="col">
+          <div class="card"><div class="card-head"><h2 class="card-title">My account</h2></div><div id="acct" style="display:flex;flex-direction:column;gap:14px"></div></div>
+          <div class="card"><div class="card-head"><h2 class="card-title">Change password</h2></div>
+            <label class="field"><span>Current password</span><input id="pw-cur" type="password" autocomplete="current-password"></label>
+            <label class="field"><span>New password (at least 10 characters)</span><input id="pw-new" type="password" autocomplete="new-password"></label>
+            <label class="field"><span>New password again</span><input id="pw-new2" type="password" autocomplete="new-password"></label>
+            <div class="actions"><button class="btn primary" id="pw-save"><i data-icon="lock"></i>Change password</button><span class="msg" id="pw-msg"></span></div></div>
+          <button class="btn" id="signout"><i data-icon="logout"></i>Log out of the admin site</button>
+        </div>
+      </section>
+    </main>
+    <footer class="foot"></footer>
+  </div>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/settings.js"></script>
+</body>
+</html>

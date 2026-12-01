@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide library · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <div class="work">
+    <header class="top" id="top"></header>
+    <main class="content">
+      <div class="intro"><div><h1>Guide library</h1><p>Verified steps that Lilikas Assist and the Preparedness page pick from. Assist never writes its own.</p></div><div class="actions" id="actions"></div></div>
+      <section class="grid g3" id="kpis"></section>
+      <section class="card flush">
+        <div class="card-head"><h2 class="card-title">All guides</h2>
+          <div class="chips"><span class="chips" id="topics"></span>
+          <select class="input sm" id="status" style="width:auto" aria-label="Status"><option value="">Any status</option><option value="verified">Verified</option><option value="due">Due for review</option><option value="draft">Draft</option></select></div></div>
+        <div id="gtable"></div></section>
+      <section class="dark row">
+        <span class="badge-ic glass lg"><i data-icon="mic"></i></span>
+        <div style="flex:1"><h3>How Lilikas Assist picks steps</h3>
+          <p>Assist reads the situation where the resident is (flood and landslide risk, heavy rain, storms, recent earthquakes and what they reported), keeps the guides whose tags match, and shows up to 3. It only chooses and orders guides from this library. Guides you mark Verified carry a Verified label on the resident site.</p></div>
+      </section>
+    </main>
+    <footer class="foot"></footer>
+  </div>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/guides.js"></script>
+</body>
+</html>

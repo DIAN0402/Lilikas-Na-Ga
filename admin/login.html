@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff log in · Lilikas na ga? Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="assets/img/favicon.svg">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+<div class="auth">
+  <form class="auth-card" id="login" hidden>
+    <img class="logo" src="assets/img/lilikas-logo-stacked.svg" alt="Lilikas na ga?">
+    <h1>Staff log in</h1>
+    <p>For City DRRMO and barangay staff. Residents log in on the main site.</p>
+    <label class="field"><span>Work email</span><input id="email" type="email" autocomplete="username" placeholder="name@batangascity.gov.ph" required></label>
+    <label class="field"><span>Password</span><div style="display:flex;gap:8px"><input class="input" id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+      <button class="btn quiet" type="button" id="show" style="background:#fff">Show</button></div></label>
+    <div class="between"><label class="check"><input type="checkbox" id="remember"> Remember this device</label><a class="link" href="#" id="forgot" style="color:#fff">Forgot password?</a></div>
+    <button class="btn primary full" id="go" type="submit">Sign in</button>
+    <span class="error" id="err" role="alert"></span>
+    <span class="small">Need access? Ask your City DRRMO admin.</span>
+  </form>
+  <form class="auth-card" id="setup" hidden>
+    <img class="logo" src="assets/img/lilikas-logo-stacked.svg" alt="Lilikas na ga?">
+    <span class="admin-tag"><i data-icon="shield"></i>First time setup</span>
+    <h1>Set up the first admin</h1>
+    <p>There are no staff accounts yet. Use the admin key printed in the backend window to create the first city admin.</p>
+    <label class="field"><span>Admin key</span><input id="s-key" type="password" autocomplete="off" required></label>
+    <label class="field"><span>Your full name</span><input id="s-name" maxlength="80" required></label>
+    <label class="field"><span>Work email</span><input id="s-email" type="email" autocomplete="username" required></label>
+    <label class="field"><span>Password (at least 10 characters)</span><input id="s-pw" type="password" autocomplete="new-password" required></label>
+    <label class="field"><span>Password again</span><input id="s-pw2" type="password" autocomplete="new-password" required></label>
+    <button class="btn primary full" type="submit">Create admin account</button>
+    <span class="error" id="serr" role="alert"></span>
+  </form>
+  <span class="auth-911"><i data-icon="alert"></i>Emergency? Call 911. This site does not replace 911.</span>
+</div>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/admin.js"></script>
+<script src="assets/js/pages/login.js"></script>
+</body>
+</html>
