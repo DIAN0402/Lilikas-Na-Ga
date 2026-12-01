@@ -52,7 +52,7 @@ def cors_origins():
     """Which website origins may call this API from a browser: the resident site (CORS_ORIGINS) plus the separate
     admin site (ADMIN_ORIGINS). Comma-separated; '*' allows any."""
     raw = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-    raw += "," + os.environ.get("ADMIN_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174")
+    raw += "," + os.environ.get("ADMIN_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174,https://lilikas-na-ga-admin.vercel.app")
     out = []
     for o in raw.split(","):
         o = o.strip().rstrip("/")
