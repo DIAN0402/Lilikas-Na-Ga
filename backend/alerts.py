@@ -149,21 +149,15 @@ def make_alert(q, parsed):
 
 
 def fetch_quakes():
-    """Ask the phivocs-api service for the most recent earthquakes. If it rejects the count (HTTP 400/404),
-    retry with smaller counts and the alternate path."""
-    last = None
-    for count in dict.fromkeys([FETCH_COUNT, 20, 10]):
-        for path in ("/recent", "/earthquakes/recent"):
-            req = urllib.request.Request(f"{QUAKE_URL}{path}/{count}", headers={"User-Agent": USER_AGENT})
-            try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
-                return body.get("data", []) if isinstance(body, dict) else body
-            except urllib.error.HTTPError as exc:
-                last = urllib.error.URLError(f"HTTP {exc.code} from {req.full_url}")
-                if exc.code not in (400, 404):
-                    raise last
-    raise last
+    """Ask the phivocs-api service for the 30 most recent earthquakes."""
+    url = f"{QUAKE_URL}/earthquakes/recent/{FETCH_COUNT}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise urllib.error.URLError(f"HTTP {exc.code} from {url}") from exc
+    return body.get("data", []) if isinstance(body, dict) else body
 
 
 def refresh_quakes(quakes=None):
