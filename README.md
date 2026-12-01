@@ -119,7 +119,7 @@ What the AI may do, and the guard rails around it:
 On the website, Assist also works with no signal: reports are kept in an on-device outbox and sent (once, thanks to a `client_id`) when the connection returns, and the guide library is cached for the “Do this now” cards.
 
 ## Evacuation plan PDF and SMS/email alerts
-The Preparedness page has a **Download plan PDF** card. The backend builds a two-page A4 plan on demand:
+The Preparedness page has a **Download safety plan** button on the checklist card. The backend builds a two-page A4 plan on demand:
 page 1 has the header, who the plan is for, the recommended evacuation center (walk / distance / spaces left)
 and a map that looks like the hazard map page (OpenStreetMap streets, the city's flood/landslide shading, the
 dashed boundary, faults, the walking route with the alternatives, the same start / evacuation-center pins and

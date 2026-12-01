@@ -68,9 +68,8 @@ async function planPdfBlob() {
 function planError(e) {
   return e.name === "AbortError" ? "The map took too long to draw. Please try again." : (e.message || "Could not create the PDF.");
 }
-async function downloadPlan(button, statusEl, filename) {
+async function downloadPlan(button, filename) {
   button.disabled = true;
-  if (statusEl) statusEl.textContent = "Preparing your plan... This can take a few seconds while the map is drawn.";
   try {
     const blob = await planPdfBlob();
     const href = URL.createObjectURL(blob);
@@ -81,18 +80,12 @@ async function downloadPlan(button, statusEl, filename) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(href), 10000);
-    if (statusEl) statusEl.textContent = "Downloaded. Check that the recommended center is still open before you leave.";
-    LNG.toast("Plan PDF downloaded.");
+    LNG.toast("Plan PDF downloaded. Check that the recommended center is still open before you leave.");
   } catch (e) {
-    const msg = planError(e);
-    if (statusEl) statusEl.textContent = msg;
-    LNG.toast(msg);
+    LNG.toast(planError(e));
   } finally {
     button.disabled = false;
   }
 }
-const planBtn = $("#dl-plan");
-const planStatus = $("#plan-status");
-planBtn.onclick = () => downloadPlan(planBtn, planStatus, "lilikas-evacuation-plan.pdf");
-$("#dl").onclick = () => downloadPlan($("#dl"), null, "lilikas-evacuation-plan.pdf");
+$("#dl").onclick = () => downloadPlan($("#dl"), "lilikas-evacuation-plan.pdf");
 })();
