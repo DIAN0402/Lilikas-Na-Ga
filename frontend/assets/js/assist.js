@@ -279,7 +279,8 @@ let filUnsupported = store.get("filRecUnsupported", false);
 const recLang = () => (S.lang === "fil-PH" && filUnsupported) ? "en-PH" : S.lang;
 let wakeRec = null, capRec = null, wakeFails = 0, busy = false, wakeRestart = false;
 // "Hey Lilikas" as browsers often write it: "hey lilikas", "hi lili kas", "lilicas", "lily cas", or just "lilikas"
-const WAKE_RE = /\b(?:(?:hey|hi|hay|ei|ey|ok|okay)\s+)?(?:li+\s?l[iy]+\s?[ck]+[ae]?[sz]?|lily\s*(?:kas|cas|cus|kaz))\b[,.\s]*(.*)$/;
+// "Lilikas" as browsers tend to spell it: lilikas, lilicas, lily cuss, lee lee kas, lili kas, lilika, lilykaz ...
+const WAKE_RE = /\b(?:(?:hey|hi|hay|hei|ei|ey|ay|ok|okay|uy)\s+)?l+(?:i|ee|e|y)+\s?l+(?:i|ee|e|y)+\s?(?:k|c|q|g)+\s?(?:a|u|o|e)?(?:s+|z|h)?\b[,.\s]*(.*)$/;
 const norm = t => t.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 function voiceError(code) {
   return { "not-allowed": "The microphone is blocked. Allow it in your browser settings, or type your report.",
@@ -297,27 +298,53 @@ function setWake(on) {
   if (sub) sub.textContent = S.wake ? "Only while this tab is open" : "Off. Turn on to use your voice hands-free";
   if (box) box.checked = S.wake;
   wakeRestart = false;
-  if (S.wake) startWake(); else stopWake();
+  if (!S.wake) return stopWake();
+  // Ask for the microphone first, while we still have the person's tap: Chrome only shows its "Allow microphone?"
+  // prompt after a click, and background listening never gets one, so without this it silently hears nothing.
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return startWake();
+  if (sub) sub.textContent = "Allow the microphone in your browser to start listening…";
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(stream => { stream.getTracks().forEach(t => t.stop()); if (S.wake) startWake(); })
+    .catch(() => { S.msg = voiceError("not-allowed"); setWake(false); if (S.view === "home" && S.open) renderHome(); });
 }
 function startWake() {
   if (!SR || wakeRec || busy || !S.wake) return;
-  const r = new SR(); r.lang = recLang(); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-  let fired = false;
+  const r = new SR(); r.lang = recLang(); r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
+  let fired = false, wait = null, rest = "";
+  const fire = () => { if (fired) return; fired = true; clearTimeout(wait); wakeFails = 0; try { r.stop(); } catch {} wakeHeard(rest); };
+  const started = Date.now();
+  const status = t => { const el = $("#la-wake-sub"); if (el && S.wake) el.textContent = t; };
+  r.onstart = () => status("Listening… say “Hey Lilikas”");
   r.onresult = e => {
+    const last = e.results[e.results.length - 1];
+    if (last) status(`Heard: “${last[0].transcript.trim().slice(-48)}”`);   // shows what the browser hears, so misses are easy to spot
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      // act on the finished sentence only, so "Hey Lilikas, report flood …" is not cut off half-way
-      if (!e.results[i].isFinal) continue;
-      const m = norm(e.results[i][0].transcript).match(WAKE_RE);
-      if (m && !fired) { fired = true; wakeFails = 0; try { r.stop(); } catch {} wakeHeard(m[1] || ""); return; }
+      // check every guess the browser offers; the name is often misspelled in the first one
+      let m = null;
+      for (let a = 0; a < e.results[i].length && !m; a++) m = norm(e.results[i][a].transcript).match(WAKE_RE);
+      if (!m || fired) continue;
+      rest = m[1] || "";
+      // finished sentence: act now. Still talking: wait a moment so "Hey Lilikas, report flood …" is not cut off
+      if (e.results[i].isFinal) return fire();
+      clearTimeout(wait); wait = setTimeout(fire, 1600);
     }
   };
   r.onerror = e => {
+    if (e.error !== "no-speech" && e.error !== "aborted") status(`Microphone problem: ${e.error}`);
     if (!["not-allowed", "service-not-allowed", "network"].includes(e.error)) return;
     // a restart the browser refused (Safari needs a tap each time): stop quietly instead of showing an error
     if (wakeRestart && e.error !== "network") { const auto = wakeRestart === "auto"; stopWake(); S.wake = false; if (!auto) store.set("wake", false); if (auto) { if (S.view === "home" && S.open) renderHome(); return; } if (S.view === "home") { S.msg = "“Hey Lilikas” stopped after a pause in this browser. Tap the mic to talk, or use Chrome for hands-free listening."; renderHome(); } return; }
     S.msg = voiceError(e.error); setWake(false); if (S.view === "home") renderHome();
   };
-  r.onend = () => { wakeRec = null; if (S.wake && !busy && !fired && ++wakeFails < 40) setTimeout(() => { wakeRestart = true; startWake(); }, 400); };
+  // Browsers end a listening session after a few seconds of silence; keep restarting it for as long as the switch
+  // is on. Only sessions that fail straight away count as failures, and after many in a row the switch turns off.
+  r.onend = () => {
+    wakeRec = null; clearTimeout(wait);
+    if (!S.wake || busy || fired) return;
+    wakeFails = Date.now() - started < 1500 ? wakeFails + 1 : 0;
+    if (wakeFails >= 12) { wakeFails = 0; S.msg = "“Hey Lilikas” stopped because this browser keeps closing the microphone. Tap the mic to talk instead."; setWake(false); if (S.view === "home" && S.open) renderHome(); return; }
+    setTimeout(() => { wakeRestart = true; startWake(); }, 300);
+  };
   try { r.start(); wakeRec = r; } catch { wakeRec = null; }
 }
 function stopWake() { const r = wakeRec; wakeRec = null; if (r) { r.onend = null; try { r.stop(); } catch {} } }
@@ -491,7 +518,6 @@ function renderListening() {
     <div class="la-listen"><div class="la-orb"><button class="la-mic live" data-act="stopcap" aria-label="Stop listening">${icon("mic")}</button></div>
       <h2>Listening</h2><p>${S.micMode === "chat" ? "Ask anything, for example “Saan ang pinakamalapit na evacuation center?”" : "Tell us what is happening, for example “report flood”."}</p>
       <div class="la-wave" aria-hidden="true">${Array.from({ length: 22 }, (_, i) => `<i style="animation-delay:${(i % 7) * .09}s"></i>`).join("")}</div>
-      <div class="la-heard"><small>We heard</small><p id="la-interim">…</p></div>
       <p class="la-fine" style="margin-top:8px">Take your time. I wait until you pause for about 3 seconds, or tap the mic when you are done.</p></div>
     ${S.micMode === "chat" ? "" : `<div class="la-chips" style="justify-content:center">${QUICK.map(([l, v]) => `<button class="la-chip" data-act="quick" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>`}
     <button class="la-btn block" data-act="typeinstead">Type instead</button>`;
@@ -923,6 +949,12 @@ function setLocation() { S.ctx = null; }
 LNG.on("location", setLocation);
 window.LilikasAssist = { open, close, setLocation };
 // turned on last time: try again quietly (some browsers only allow listening after a tap, then it simply stays off)
-if (SR && store.get("wake", false)) { S.wake = true; setTimeout(() => { wakeRestart = "auto"; startWake(); }, 600); }
+// Turned on last time: start again only if the microphone is already allowed (a new prompt needs a tap on the switch)
+if (SR && store.get("wake", false)) {
+  const resume = () => { S.wake = true; setTimeout(() => { wakeRestart = "auto"; startWake(); }, 600); };
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: "microphone" }).then(p => { if (p.state === "granted") resume(); else store.set("wake", false); }).catch(resume);
+  } else resume();
+}
 if (new URLSearchParams(location.search).get("assist")) setTimeout(() => open(new URLSearchParams(location.search).get("assist")), 300);
 })();

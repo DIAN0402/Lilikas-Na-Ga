@@ -59,3 +59,37 @@ def test_map_renders_without_the_network(monkeypatch):
     monkeypatch.setattr(plan_map, "USE_TILES", False)
     data = plan_map.render((13.7565, 121.0583, "Poblacion"), None)
     assert data is not None and data.startswith(b"\xff\xd8")
+
+
+def test_streets_still_drawn_when_the_tile_cache_cannot_be_written(monkeypatch, tmp_path):
+    """Hosted servers (Vercel) have a read-only disk: tiles must still be used even if saving them fails."""
+    import io as _io
+    from PIL import Image as _Image
+    buf = _io.BytesIO(); _Image.new("RGB", (256, 256), (10, 200, 10)).save(buf, "PNG"); png = buf.getvalue()
+
+    class Resp:
+        def read(self, n=-1): return png
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(plan_map, "USE_TILES", True)
+    monkeypatch.setattr(plan_map.urllib.request, "urlopen", lambda req, timeout: Resp())
+    monkeypatch.setattr(plan_map, "TILE_DIR", tmp_path / "file-not-dir")
+    (tmp_path / "file-not-dir").write_text("blocks mkdir")          # any write under it fails
+    img = plan_map._streets(15, 256 * 100, 256 * 100, 300, 200)
+    assert img is not None and img.getpixel((10, 10)) == (10, 200, 10)
+
+
+def test_streets_drawn_with_the_tiles_that_arrived(monkeypatch, tmp_path):
+    calls = []
+    def fake(z, x, y):
+        calls.append((x, y))
+        if len(calls) == 1:
+            return None                                              # one tile never arrives
+        import io as _io
+        from PIL import Image as _Image
+        b = _io.BytesIO(); _Image.new("RGB", (256, 256), (1, 2, 3)).save(b, "PNG")
+        return z, x, y, b.getvalue()
+    monkeypatch.setattr(plan_map, "USE_TILES", True)
+    monkeypatch.setattr(plan_map, "_fetch_tile", fake)
+    img = plan_map._streets(15, 256 * 100 + 128, 256 * 100 + 128, 300, 200)
+    assert img is not None and len(calls) == 4
