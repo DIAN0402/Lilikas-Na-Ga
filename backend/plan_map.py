@@ -39,15 +39,6 @@ S = 1.9                          # CSS px on the website -> canvas px
 TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 TILE_AGENT = "LilikasNaGa/1.0 (lilikasnaga@gmail.com)"
 TILE_DIR = settings.DATA_DIR / "tiles"
-try:
-    TILE_DIR.mkdir(parents=True, exist_ok=True)
-    _probe = TILE_DIR / ".write-test"
-    _probe.write_text("1")
-    _probe.unlink()
-except OSError:
-    import tempfile
-    from pathlib import Path
-    TILE_DIR = Path(tempfile.gettempdir()) / "lilikas-tiles"
 TILE_TIMEOUT = 4.0
 TILE_WORKERS = 8
 MAX_TILE_FILES = 1500            # the cache is pruned to about this size

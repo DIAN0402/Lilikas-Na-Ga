@@ -60,29 +60,12 @@ def fetch_forecast(lat, lon):
         "hourly": "precipitation",
         "daily": "precipitation_sum,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
         "past_days": PAST_DAYS, "forecast_days": FORECAST_DAYS, "current": "precipitation,temperature_2m"})
-    url = f"{OPEN_METEO_URL}?{query}"
-    last_exc = None
-    data = None
-    for attempt in range(3):
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            break
-        except urllib.error.HTTPError as exc:
-            last_exc = exc
-            if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(0.4 * (attempt + 1))
-                continue
-            raise RuntimeError(f"Could not reach the weather service ({exc}).") from exc
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-            last_exc = exc
-            if attempt < 2:
-                time.sleep(0.4 * (attempt + 1))
-                continue
-            raise RuntimeError(f"Could not reach the weather service ({exc}).") from exc
-    if data is None:
-        raise RuntimeError(f"Could not reach the weather service ({last_exc}).")
+    req = urllib.request.Request(f"{OPEN_METEO_URL}?{query}", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+        raise RuntimeError(f"Could not reach the weather service ({exc}).") from exc
     if not isinstance(data, dict) or data.get("error"):
         raise RuntimeError(f"The weather service refused the request: {data.get('reason', 'unknown reason')}")
     with _lock:
