@@ -18,6 +18,28 @@ def _alert(lat, lon, mag, when=None):
     return alerts.make_alert(q, parsed)
 
 
+def test_fetch_quakes_calls_only_the_recent_earthquakes_endpoint(monkeypatch):
+    seen = []
+
+    class Response:
+        def read(self):
+            return b'{"data": [{"id": 1}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(req, timeout):
+        seen.append(req.full_url)
+        return Response()
+
+    monkeypatch.setattr(alerts.urllib.request, "urlopen", fake_urlopen)
+    assert alerts.fetch_quakes() == [{"id": 1}]
+    assert seen == [f"{alerts.QUAKE_URL}/earthquakes/recent/{alerts.FETCH_COUNT}"]
+
+
 def test_small_quakes_are_kept_only_very_close_to_the_city():
     assert _alert(13.65, 121.0, 1.5) is not None        # ~4 km, near the city
     assert _alert(13.4, 120.9, 2.9) is not None         # ~24 km, still within 30 km
