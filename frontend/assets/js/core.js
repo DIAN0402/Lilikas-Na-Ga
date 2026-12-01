@@ -37,6 +37,11 @@ async function api(path, { method = "GET", body, timeout = 20000, admin } = {}) 
   return data;
 }
 const apiUrl = p => API_BASE + p;
+async function isWithinCityBoundary(lat, lon) {
+  const result = await api(`/api/assess?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
+  if (typeof result.inside_city !== "boolean") throw new Error("The server could not verify this location.");
+  return result.inside_city;
+}
 
 // ---------------------------------------------------------------- account (optional)
 function session() {
@@ -217,6 +222,7 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 }
 
 window.LNG = { CFG, API_BASE, api, apiUrl, ApiError, store, session, setSession, user, setUser, logout,
+  isWithinCityBoundary,
   loc, setLoc, deviceLocation, locate, on, emit, lang, setLang, t, applyI18n, icon, hydrateIcons,
   $, $$, esc, toast, fmtTime, greeting, brandHtml, pct };
 })();

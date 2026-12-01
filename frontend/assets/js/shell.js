@@ -180,17 +180,52 @@ async function pickOnMap() {
     const city = L.geoJSON(g, { style: { color: "#c62828", weight: 2, fill: true, fillOpacity: .04, dashArray: "5 5" }, interactive: false }).addTo(map);
     if (!l.at) map.fitBounds(city.getBounds(), { padding: [10, 10] });
   }).catch(() => {});
-  let pin = null, picked = null, seq = 0;
+  const outsideMessage = "This point is outside Batangas City and is not covered. Choose a location inside the city boundary.";
+  let pin = null, picked = null, acceptedPoint = null, seq = 0;
   const place = async ll => {
-    picked = { lat: ll.lat, lon: ll.lng, label: "Pinned spot, Batangas City" }; const my = ++seq;
-    $("#pickmap-ok").disabled = false; $("#pickmap-place").textContent = "Finding the barangay…";
-    try { const c = await LNG.api(`/api/assist/context?lat=${ll.lat}&lon=${ll.lng}`); if (my === seq && c.barangay) picked.label = brgyLabel(officialBarangay(c.barangay)); } catch { /* keep generic */ }
-    if (my === seq) $("#pickmap-place").innerHTML = `${icon("pin")} ${esc(picked.label)}`;
+    const my = ++seq, previousPoint = acceptedPoint;
+    $("#pickmap-ok").disabled = true;
+    $("#pickmap-place").textContent = "Checking the Batangas City boundary…";
+    try {
+      if (!await LNG.isWithinCityBoundary(ll.lat, ll.lng)) {
+        if (my !== seq) return;
+        if (pin && previousPoint) pin.setLatLng(previousPoint);
+        else if (pin) { map.removeLayer(pin); pin = null; }
+        $("#pickmap-place").textContent = picked
+          ? `${outsideMessage} Your previous in-city point remains selected.`
+          : outsideMessage;
+        $("#pickmap-ok").disabled = !picked;
+        LNG.toast(outsideMessage);
+        return;
+      }
+    } catch {
+      if (my !== seq) return;
+      if (pin && previousPoint) pin.setLatLng(previousPoint);
+      else if (pin) { map.removeLayer(pin); pin = null; }
+      const message = "Could not verify this point is inside Batangas City. Check your connection and try again.";
+      $("#pickmap-place").textContent = picked ? `${message} Your previous in-city point remains selected.` : message;
+      $("#pickmap-ok").disabled = !picked;
+      LNG.toast(message);
+      return;
+    }
+    if (my !== seq) return;
+    let label = "Pinned spot, Batangas City";
+    try {
+      const c = await LNG.api(`/api/assist/context?lat=${ll.lat}&lon=${ll.lng}`);
+      if (my !== seq) return;
+      if (c.barangay) label = brgyLabel(officialBarangay(c.barangay));
+    } catch { /* Keep the generic label after the boundary has been verified. */ }
+    if (my !== seq) return;
+    picked = { lat: ll.lat, lon: ll.lng, label };
+    acceptedPoint = L.latLng(ll.lat, ll.lng);
+    if (!pin) {
+      pin = L.marker(acceptedPoint, { draggable: true }).addTo(map);
+      pin.on("dragend", () => place(pin.getLatLng()));
+    } else pin.setLatLng(acceptedPoint);
+    $("#pickmap-place").innerHTML = `${icon("pin")} ${esc(picked.label)}`;
+    $("#pickmap-ok").disabled = false;
   };
-  map.on("click", e => {
-    if (!pin) { pin = L.marker(e.latlng, { draggable: true }).addTo(map); pin.on("dragend", () => place(pin.getLatLng())); } else pin.setLatLng(e.latlng);
-    place(e.latlng);
-  });
+  map.on("click", e => place(e.latlng));
   setTimeout(() => map.invalidateSize(), 60);
   $("#pickmap-ok").onclick = () => { if (!picked) return; LNG.setLoc({ ...picked, source: "manual" }); close(); LNG.toast(`Location set to ${picked.label}.`); };
 }
