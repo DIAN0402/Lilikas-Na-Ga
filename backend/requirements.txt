@@ -4,3 +4,4 @@ psycopg[binary]>=3.2      # Neon / PostgreSQL (only used when DATABASE_URL is se
 certifi>=2024.2.2       # trusted certificates for HTTPS (AI, weather, alerts)
 fpdf2>=2.8               # evacuation-plan PDF
 Pillow>=10.0             # static route map image for the PDF
+flask-cors>=4.0          # CORS support for the API

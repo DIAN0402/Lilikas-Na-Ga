@@ -43,6 +43,10 @@ ADMIN_KEY = os.environ.get("ADMIN_KEY") or secrets.token_urlsafe(6)   # printed 
 app.config["LILIKAS_ADMIN_KEY"] = ADMIN_KEY
 ORIGINS = settings.cors_origins()
 
+@app.route("/api/hello")
+def hello():
+    return {"messages": "Hello from Flask"}
+
 
 def key_ok():
     """The request carries the ADMIN_KEY (used to create the first staff account, and by scripts and tests)."""
