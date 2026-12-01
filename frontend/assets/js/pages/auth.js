@@ -8,6 +8,9 @@ const next = /^[a-z-]+\.html([?#].*)?$/.test(nextRaw) ? nextRaw : "overview.html
 $("#swap").href += "?next=" + encodeURIComponent(next);
 const err = m => { const e = $("#err"); e.hidden = !m; e.textContent = m || ""; };
 $$("[data-show]").forEach(b => b.onclick = () => { const i = b.previousElementSibling, show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show"; });
+
+$$("[data-soon]").forEach(b => b.onclick = () => LNG.toast(`${b.dataset.soon} sign-in is not available right now. Use email or mobile number, or continue as a guest.`));
+
 const f = $("#forgot"); if (f) f.onclick = e => { e.preventDefault(); LNG.toast("To reset your password, contact the city team."); };
 $$("[data-lang]").forEach(b => b.onclick = () => LNG.setLang(b.dataset.lang));
 // Pre-fill the Barangay box only with a real barangay name, never with coordinates or "Pinned spot" (the backend
