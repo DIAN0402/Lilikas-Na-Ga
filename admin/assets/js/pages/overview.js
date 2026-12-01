@@ -49,7 +49,7 @@ async function risk() {
     el.innerHTML = `<span class="label-pill">${icon("alert")}City risk level today · Poblacion</span>
       <h2>${esc(r.title)}</h2><p>${esc(r.text)}</p>
       <div class="facts">
-        <div class="fact"><small>Rain, last 3 hours</small><b>${d.rain && d.rain.last_3h_mm != null ? esc(d.rain.last_3h_mm) + " mm" : "No reading"}</b></div>
+        <div class="fact"><small>Temperature now</small><b>${d.rain && d.rain.temp_c != null ? esc(d.rain.temp_c) + "°C" : "No reading"}</b></div>
         <div class="fact"><small>Flood susceptibility</small><b>${esc(r.susceptibility || "Not assessed")}</b></div>
         <div class="fact"><small>Evacuation order</small><b>${d.evacuation_order && d.evacuation_order.active ? "Active" : "None"}</b></div>
       </div>

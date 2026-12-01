@@ -123,10 +123,23 @@ def _record_failure(ip):
         _attempts.setdefault(ip, []).append(time.time())
 
 
+# Labels the website uses for a place it has no barangay name for yet. They are not barangays, so they are never saved
+# as one (coordinates typed or pinned, "Pinned spot", "Your device location", ...).
+NOT_A_BARANGAY = re.compile(
+    r"^\s*(brgy\.?\s+|barangay\s+)?-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*(,\s*batangas( city)?)?\s*$"
+    r"|^\s*(brgy\.?\s+)?(pinned spot|selected place|saved area|your device location|your location|batangas city)\b.*$", re.I)
+
+
+def clean_barangay(raw):
+    """The barangay text to save, or None when it is empty, too short, or not a barangay at all."""
+    s = re.sub(r"\s+", " ", str(raw or "")).strip()[:80]
+    return None if len(s) < 2 or NOT_A_BARANGAY.match(s) else s
+
+
 def clean_preferences(b, old):
     p = dict(old)
     if "barangay" in b:
-        p["barangay"] = str(b.get("barangay") or "").strip()[:80] or None
+        p["barangay"] = clean_barangay(b.get("barangay"))
     if "lat" in b and "lon" in b:
         try:
             lat, lon = float(b["lat"]), float(b["lon"])

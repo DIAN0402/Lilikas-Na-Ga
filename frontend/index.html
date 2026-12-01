@@ -37,6 +37,7 @@
   <h2><b>See your risk in seconds.</b> Pick your barangay and get a clear risk level, the rainfall outlook and the next steps to take.</h2>
   <div class="window">
     <div class="chrome"><i></i><i></i><i></i><span>Lilikas Na Ga · Overview</span></div>
+    <img class="shot" src="assets/img/shot-overview.jpg" alt="Overview screen: risk level, weather outlook and 7-day forecast" loading="lazy" onload="this.closest('.window').classList.add('has-shot')" onerror="this.remove()">
     <div class="screen">
       <div class="mside"><img src="assets/img/lilikas-logo-stacked.svg" alt="" onerror="this.remove()"><div class="on"></div><div></div><div></div><div></div></div>
       <div class="mmain"><h4>Magandang araw, <span class="hl">Juan!</span></h4>
@@ -53,13 +54,17 @@
   <h2><b>Alerts you can act on.</b> Clear advisories, evacuation routes and a checklist that keeps your household ready.</h2>
   <div class="fgrid">
     <a class="fcard" href="alerts.html"><h3>Official alerts, explained</h3><p>Know what an advisory means for your area and what to do next.</p><span class="go">Open alerts <i data-icon="arrowR"></i></span>
-      <div class="peek"><b>Alerts for your area</b><p class="muted serif" style="font-size:11px;margin:4px 0 10px;color:var(--slate)">Understand the message, the source and what to do next.</p><span class="badge high">High · Prepare</span> <span class="badge advisory">Advisory</span></div></a>
+      <div class="peek"><b>Alerts for your area</b><p class="muted serif" style="font-size:11px;margin:4px 0 10px;color:var(--slate)">Understand the message, the source and what to do next.</p><span class="badge high">High · Prepare</span> <span class="badge advisory">Advisory</span></div>
+      <img class="shot" src="assets/img/shot-alerts.jpg" alt="Alerts screen" loading="lazy" onload="this.closest('.fcard').classList.add('has-shot')" onerror="this.remove()"></a>
     <a class="fcard" href="map.html"><h3>Evacuation routes</h3><p>Compare open centers and see the route before you leave.</p><span class="go">Open hazard map <i data-icon="arrowR"></i></span>
-      <div class="peek" style="background:linear-gradient(135deg,var(--map-1),var(--map-2))"><span class="badge open">Open</span><br><b style="background:var(--pink-hl);padding:2px 6px;border-radius:4px;display:inline-block;margin-top:8px;font-size:14px">Community hall</b></div></a>
+      <div class="peek" style="background:linear-gradient(135deg,var(--map-1),var(--map-2))"><span class="badge open">Open</span><br><b style="background:var(--pink-hl);padding:2px 6px;border-radius:4px;display:inline-block;margin-top:8px;font-size:14px">Community hall</b></div>
+      <img class="shot" src="assets/img/shot-routes.jpg" alt="Hazard map with an evacuation route" loading="lazy" onload="this.closest('.fcard').classList.add('has-shot')" onerror="this.remove()"></a>
     <a class="fcard" href="overview.html"><h3>Ready on your phone</h3><p>Your risk, alerts and emergency contacts in one tap.</p><span class="go">Open on your phone <i data-icon="arrowR"></i></span>
-      <div class="peek" style="max-width:200px;margin-left:auto;margin-right:auto"><b>Magandang araw, <span class="hl">Juan!</span></b><div class="mrisk" style="margin-top:8px;min-height:60px;border-radius:8px;padding:10px;background:radial-gradient(90% 90% at 80% 10%,#5a1414 0%,#2a0e13 45%,#0e0709 100%);color:#fff;font-weight:800;font-size:13px">High risk · Prepare</div></div></a>
+      <div class="peek" style="max-width:200px;margin-left:auto;margin-right:auto"><b>Magandang araw, <span class="hl">Juan!</span></b><div class="mrisk" style="margin-top:8px;min-height:60px;border-radius:8px;padding:10px;background:radial-gradient(90% 90% at 80% 10%,#5a1414 0%,#2a0e13 45%,#0e0709 100%);color:#fff;font-weight:800;font-size:13px">High risk · Prepare</div></div>
+      <img class="shot phone" src="assets/img/shot-mobile.jpg" alt="Overview on a phone" loading="lazy" onload="this.closest('.fcard').classList.add('has-shot')" onerror="this.remove()"></a>
     <a class="fcard" href="preparedness.html"><h3>Household checklist</h3><p>Pack your go bag, plan where to meet and keep contacts handy.</p><span class="go">Open checklist <i data-icon="arrowR"></i></span>
-      <div class="peek"><div class="notice" style="font-size:11px"><i data-icon="phone" style="color:var(--red)"></i><b>In immediate danger? Call emergency services directly.</b></div><div class="row" style="margin-top:8px;font-size:11.5px"><input type="checkbox" checked disabled style="accent-color:var(--red)"> Pack drinking water and food</div></div></a>
+      <div class="peek"><div class="notice" style="font-size:11px"><i data-icon="phone" style="color:var(--red)"></i><b>In immediate danger? Call emergency services directly.</b></div><div class="row" style="margin-top:8px;font-size:11.5px"><input type="checkbox" checked disabled style="accent-color:var(--red)"> Pack drinking water and food</div></div>
+      <img class="shot" src="assets/img/shot-checklist.jpg" alt="Household checklist and emergency contacts" loading="lazy" onload="this.closest('.fcard').classList.add('has-shot')" onerror="this.remove()"></a>
   </div>
 </div></section>
 
@@ -67,12 +72,14 @@
   <span class="tick"><i data-icon="sparkle"></i></span><div class="kick">Lilikas Assist <span class="new">New</span></div>
   <div class="assist-grid"><div>
     <h2><b>Just say “Hey Lilikas.”</b> Report what is happening by voice and get the steps that fit your situation, picked from verified guides.</h2>
+    <div class="feat"><span class="ib"><i data-icon="msg"></i></span><div><b>Ask Lilikas</b><span>Ask about floods, typhoons, your evacuation center or what to prepare, by typing or talking, in Filipino, English or Taglish.</span></div></div>
     <div class="feat"><span class="ib"><i data-icon="mic"></i></span><div><b>Report by voice</b><span>Say what is happening. Assist fills in the report and always asks before sending.</span></div></div>
     <div class="feat"><span class="ib"><i data-icon="sparkle"></i></span><div><b>Steps picked for you</b><span>Assist reads your area, rainfall and alerts, then picks the steps that matter right now.</span></div></div>
     <div class="feat"><span class="ib"><i data-icon="shield"></i></span><div><b>Safe by design</b><span>It never writes new steps or issues orders, and you can cancel any report.</span></div></div>
     <div class="row" style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn primary" href="overview.html?assist=home"><i data-icon="mic"></i> Try Lilikas Assist</a><a class="btn dark" href="methodology.html#assist">How it works <i data-icon="arrowR"></i></a></div>
     <div class="ticks"><span><i data-icon="check"></i> Works while the site is open</span><span><i data-icon="check"></i> Shortcuts for iPhone and Android</span><span><i data-icon="check"></i> Saves reports with no signal</span></div>
   </div>
+  <div class="assist-shot"><img class="shot" src="assets/img/shot-assist.jpg" alt="Lilikas Assist panel: Ask Lilikas chat and Report by voice" loading="lazy" onload="this.closest('.assist-shot').classList.add('has-shot')" onerror="this.remove()">
   <div class="mockpanel" aria-hidden="true">
     <div class="row" style="display:flex;justify-content:space-between;font-weight:800;color:#fff"><span>✦ Lilikas Assist</span><span>×</span></div>
     <div style="border:1px solid #ffffff1f;border-radius:10px;padding:9px 11px;margin:12px 0;font-size:11.5px;display:flex;justify-content:space-between;align-items:center"><span><b style="color:#fff">Listening for “Hey Lilikas”</b><br><small style="color:#cfb3b3">Only while this tab is open</small></span><span class="switch"><input type="checkbox" checked disabled><i></i></span></div>
@@ -80,6 +87,7 @@
     <div class="g"><span class="n">1</span><span>Move documents and your go bag to a higher place.<small>Verified guide · Flood</small></span></div>
     <div class="g"><span class="n">2</span><span>Charge phones and power banks while you have power.<small>Verified guide · Power outage</small></span></div>
     <div class="g"><span class="n">3</span><span>Know your route to Center A and leave early if water rises.<small>Verified guide · Evacuation</small></span></div>
+  </div>
   </div></div>
 </div></section>
 
@@ -113,6 +121,7 @@
     msg.textContent = "Finding your area…";
     try {
       const d = await LNG.locate(/batangas/i.test(q) || /^\s*-?\d/.test(q) ? q : q + ", Batangas City");
+      if (!await LNG.isWithinCityBoundary(d.lat, d.lon)) { msg.textContent = "This point is outside Batangas City and is not covered. Choose a location inside the city boundary."; return; }   // Batangas City only
       LNG.setLoc({ lat: d.lat, lon: d.lon, label: /^\s*-?\d/.test(q) ? d.label : `Brgy. ${q.replace(/^brgy\.?\s*/i, "")}, Batangas City`, source: "manual" });
       location.href = "overview.html";
     } catch (ex) { msg.textContent = ex.status === 404 ? "We couldn't find that place. Check the spelling, or explore as a guest and pick it on the map." : ex.message; }

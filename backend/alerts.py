@@ -428,6 +428,20 @@ def clean_barangays(raw):
     return out[:30]
 
 
+def _brgy_key(name):
+    """"Brgy. Wawa, Batangas City" / "barangay wawa" / "Wawa" -> "wawa" (for comparing barangay names)."""
+    s = re.sub(r",?\s*batangas( city)?\s*$", "", str(name or "").strip(), flags=re.I)
+    return re.sub(r"^(brgy\.?|barangay)\s+", "", s, flags=re.I).strip(" ,").lower()
+
+
+def applies_to(alert, barangay):
+    """True when an alert covers this barangay. City-wide alerts (no barangays chosen) cover everyone, and so does
+    any alert when the barangay is unknown: it is safer to show a warning than to hide it."""
+    chosen = {_brgy_key(b) for b in (alert.get("barangays") or []) if _brgy_key(b)}
+    mine = _brgy_key(barangay)
+    return not chosen or not mine or mine in chosen
+
+
 def staff_alerts():
     """Alerts posted by staff (not earthquakes or storms), newest first, with who posted them. For the admin site."""
     with LOCK:

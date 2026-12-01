@@ -86,3 +86,10 @@ def test_overview_and_residents_are_counts_only(client, admin):
     res = client.get("/api/admin/residents", headers=boss).get_json()
     assert res["by_barangay"] == [{"barangay": "Wawa", "count": 1}]
     assert "juan" not in str(res).lower()
+
+
+def test_old_records_with_coordinates_count_as_barangay_not_set():
+    import admin_api
+    assert admin_api.barangay_name("Brgy. 13.7689, 121.0702") == ""
+    assert admin_api.barangay_name("Pinned spot, Batangas City") == ""
+    assert admin_api.barangay_name("Brgy. Santa Rita Karsada, Batangas City") == "Santa Rita Karsada"

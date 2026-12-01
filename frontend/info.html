@@ -42,10 +42,10 @@
 <script>
 (() => {
   const PAGES = {
-    overview: { nav: "overview", page: "overview.html", icon: "grid", kicker: "Overview", title: "Your risk, at a glance.", lead: "One screen with your barangay risk level, the rainfall outlook and the next steps to take.",
+    overview: { nav: "overview", page: "overview.html", icon: "grid", kicker: "Overview", title: "Your risk, at a glance.", lead: "One screen with your barangay risk level, the weather outlook and the next steps to take.",
       photo: "info-overview.jpg", caption: "Malabon, Metro Manila",
       get: "<b>Everything in one place.</b> Overview brings the most important information for your area together.",
-      feats: [["alert", "Risk level", "A clear level for your barangay, with the reasons behind it."], ["rain", "Rainfall outlook", "Recent rainfall and the forecast for the week ahead."], ["list", "Next steps", "Simple actions to take now, from packing a go bag to checking alerts."]],
+      feats: [["alert", "Risk level", "A clear level for your barangay, with the reasons behind it."], ["rain", "Weather outlook", "Temperature, chance of rain and a 7-day forecast for your area."], ["list", "Next steps", "Simple actions to take now, from packing a go bag to checking alerts."]],
       action: "<b>Made to read quickly.</b> Big, clear numbers and plain words, so you know what to do in seconds.", cta: "Check your area today." },
     map: { nav: "map", page: "map.html", icon: "map", kicker: "Hazard map", title: "See the hazards around you.", lead: "Explore flood prone areas, find open evacuation centers and preview your route before you leave.",
       photo: "info-map.jpg", caption: "Malabon, Metro Manila",
@@ -57,11 +57,11 @@
       get: "<b>Know what each alert means.</b> Every advisory comes with the details you need to act.",
       feats: [["info", "Clear source", "Every alert shows who issued it and when it expires."], ["list", "What to do", "Simple steps to follow for each advisory."], ["sliders", "Your notifications", "Choose the hazards and areas you want to hear about."]],
       action: "<b>Calm, clear and on time.</b> Alerts are sorted so the most urgent ones come first.", cta: "Stay informed, not overwhelmed." },
-    prep: { nav: "prep", page: "preparedness.html", icon: "shield", kicker: "Preparedness", title: "Be ready before you need to be.", lead: "A household checklist, emergency contacts and a safe way to share your location with family.",
+    prep: { nav: "prep", page: "preparedness.html", icon: "shield", kicker: "Preparedness", title: "Be ready before you need to be.", lead: "A household checklist, Batangas City emergency hotlines and a printable evacuation plan for your family.",
       photo: "info-prep.jpg", caption: "Mayon Volcano, Albay",
       get: "<b>Small steps, better prepared.</b> Get your household ready one task at a time.",
-      feats: [["list", "Household checklist", "Track your go bag, documents and meeting point."], ["phone", "Emergency contacts", "The 911 hotline and local offices in one place."], ["send", "Share your location", "Send a short message to family, only when you choose."]],
-      action: "<b>Your plan in one place.</b> See what is done and what is left, and print your plan anytime.", cta: "Start your household plan." },
+      feats: [["list", "Household checklist", "Track your go bag, documents and meeting point."], ["phone", "Emergency contacts", "911 and Batangas City hotlines (CDRRMO, fire, police) in one place."], ["download", "Safety plan PDF", "Download a printable plan with your nearest center, route map and checklist."]],
+      action: "<b>Your plan in one place.</b> See what is done and what is left, and download your plan anytime.", cta: "Start your household plan." },
   };
   const key = new URLSearchParams(location.search).get("p"), P = PAGES[key] || PAGES.overview, { $, icon } = LNG;
   document.body.dataset.nav = P.nav;

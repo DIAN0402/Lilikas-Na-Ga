@@ -6,6 +6,19 @@ const FLOOD = ["#9ec5ea", "#4f8fd0", "#1f5aa6"], SLIDE = ["#f0cf8a", "#d79b3b", 
 const shade = (c, cols) => ({ color: cols[c - 1], fillColor: cols[c - 1], fillOpacity: .28 + c * .1, weight: 0 });
 const layerCache = {};
 
+// Fault lines are traced from a PHIVOLCS map image: thousands of points a few pixels wide, not real lines.
+// Keep one point per ~90 m cell (removes the thickness) and size the dots by zoom, so they read as thin lines.
+function faultDots(d, map, opts) {
+  const seen = new Set(), pts = [];
+  d.features.forEach(f => (f.geometry.type === "MultiPoint" ? f.geometry.coordinates : []).forEach(([x, y]) => {
+    const k = Math.round(x / 0.0008) + ":" + Math.round(y / 0.0008);
+    if (!seen.has(k)) { seen.add(k); pts.push([y, x]); }
+  }));
+  const size = () => { const z = map.getZoom(); return z <= 11 ? 0.6 : z === 12 ? 0.8 : z === 13 ? 1.1 : 1.5; };
+  const g = L.layerGroup(pts.map(ll => L.circleMarker(ll, { ...opts, radius: size(), color: "#c62828", weight: 0, fillOpacity: .8, interactive: false })));
+  map.on("zoomend", () => { const r = size(); g.eachLayer(m => m.setRadius(r)); });
+  return g;
+}
 function base(map) {
   // OpenStreetMap standard tiles: no API key, works on localhost.
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -32,7 +45,7 @@ function create(el, { lat, lon, zoom = 14, interactive = true } = {}) {
         kit.layers[name] = name === "flood" ? L.geoJSON(d, { style: f => shade(f.properties.c, FLOOD), interactive: false })
           : name === "landslide" ? L.geoJSON(d, { style: f => shade(f.properties.c, SLIDE), interactive: false })
           : name === "boundary" ? L.geoJSON(d, { style: { color: "#5f7083", weight: 1.5, fill: false, dashArray: "4 4" }, interactive: false })
-          : (() => { const g = L.layerGroup(); d.features.forEach(f => f.geometry.coordinates.forEach(([x, y]) => L.circleMarker([y, x], { radius: 1.5, color: "#d32f2f", weight: 0, fillOpacity: .9, interactive: false }).addTo(g))); return g; })();
+          : faultDots(d, map, {});
       }
       if (on) kit.layers[name].addTo(map); else map.removeLayer(kit.layers[name]);
     } catch { /* the map still works without this layer */ }

@@ -42,3 +42,15 @@ def test_login_rate_limit(client):
     for _ in range(8):
         client.post("/api/auth/login", json={"contact": "juan@email.com", "password": "x"})
     assert client.post("/api/auth/login", json={"contact": "juan@email.com", "password": "x"}).status_code == 429
+
+
+def test_coordinates_and_placeholders_are_not_saved_as_a_barangay(client):
+    for bad in ("13.7689, 121.0702", "Brgy. 13.7689, 121.0702, Batangas City", "Pinned spot, Batangas City",
+                "Your device location", "Batangas City"):
+        assert auth.clean_barangay(bad) is None, bad
+    for good in ("Brgy. Santa Rita Karsada, Batangas City", "Kumintang Ibaba", "Barangay 1 (Pob.)"):
+        assert auth.clean_barangay(good) == good
+    r = client.post("/api/auth/signup", json={"name": "Juan Dela Cruz", "contact": "0917 555 0101", "password": "secret123",
+                                              "agree": True, "barangay": "13.7689, 121.0702", "lat": 13.7689, "lon": 121.0702})
+    p = r.get_json()["user"]["preferences"]
+    assert p["barangay"] is None and p["lat"] == 13.7689      # the location is kept, the coordinates are not a barangay

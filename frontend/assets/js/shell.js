@@ -147,6 +147,7 @@ $("#loc-form").onsubmit = async e => {
   if (list.length) return chooseBarangay(list[0]);
   try {   // a landmark or street in Batangas City (school, church, mall…)
     const d = await LNG.locate(q);
+    if (!await LNG.isWithinCityBoundary(d.lat, d.lon)) return err("This point is outside Batangas City and is not covered. Choose a location inside the city boundary.");   // Batangas City only
     LNG.setLoc({ lat: d.lat, lon: d.lon, label: d.label.split(",").slice(0, 2).join(","), source: "manual" }); togglePop(false); $("#loc-q").value = ""; $("#loc-sugs").hidden = true;
   } catch (ex) { err(ex.status === 404 ? "Place not found. Pick your barangay from the list or pin it on the map." : ex.message); }
 };
@@ -327,9 +328,17 @@ function renderBell() {
         <small class="np-when">${esc(a.source || "")}${a.issued ? " · " + agoText(a.issued) : ""}</small></span></a>`;
   }).join("") + (bellAlerts.length > 6 ? `<a class="np-more" href="alerts.html">+${bellAlerts.length - 6} more alerts</a>` : "");
 }
+// Staff alerts can be aimed at a few barangays: the bell and notifications only show them to people there.
+// When the current place has no barangay name, every alert is shown (safer than hiding a warning).
+const brgyKey = s => String(s || "").replace(/,?\s*batangas( city)?\s*$/i, "").replace(/^(brgy\.?|barangay)\s+/i, "").trim().toLowerCase();
+function forMyArea(a) {
+  const list = (a.barangays || []).map(brgyKey).filter(Boolean), label = (LNG.loc() || {}).label || "";
+  const mine = /^(brgy\.?|barangay)\s/i.test(label) ? brgyKey(label) : "";
+  return !list.length || !mine || list.includes(mine);
+}
 function loadBell() {
   return LNG.api("/api/feed").then(d => {
-    bellAlerts = (d.alerts || []).filter(a => !a.expired && a.near !== false)
+    bellAlerts = (d.alerts || []).filter(a => !a.expired && a.near !== false && forMyArea(a))
       .sort((x, y) => (y.level === "high") - (x.level === "high") || new Date(y.issued || 0) - new Date(x.issued || 0));
     syncBellDot();
     if ($("#notifpop").classList.contains("open")) renderBell();
@@ -360,7 +369,7 @@ async function checkNotify() {
   if (!prefs.notify || !("Notification" in window) || Notification.permission !== "granted") return;
   try {
     const d = await LNG.api("/api/feed"), seen = new Set(LNG.store.get("notified", []));
-    (d.alerts || []).filter(a => !a.expired && a.near !== false && (prefs.topics || []).includes(TOPIC_OF[a.category]) && !seen.has(a.id))
+    (d.alerts || []).filter(a => !a.expired && a.near !== false && forMyArea(a) && (prefs.topics || []).includes(TOPIC_OF[a.category]) && !seen.has(a.id))
       .slice(0, 3).forEach(a => { new Notification(`${a.level === "high" ? "HIGH · " : ""}${a.title}`, { body: `${a.source} · ${a.area}`, tag: a.id }); seen.add(a.id); });
     LNG.store.set("notified", [...seen].slice(-200));
   } catch { /* try again later */ }

@@ -1,4 +1,4 @@
-/* Settings: my account (change password) and system status (database, AI, alert feeds, capacity simulator). */
+/* Settings: my account (change password) and system status (database, AI, alert feeds). */
 (async () => {
 "use strict";
 const A = window.ADM, { $, $$, esc, icon, pill } = A;
@@ -45,13 +45,6 @@ $("#aitest").onclick = async () => {
     status();
   } catch (e) { $("#aiout").className = "msg err"; $("#aiout").textContent = e.message; }
 };
-async function sim(mode) {
-  try {
-    const d = mode ? await A.api("/api/sim", { method: "POST", body: { mode } }) : await A.api("/api/sim");
-    $("#sim").innerHTML = [["calm", "Calm"], ["storm", "Storm surge"], ["paused", "Paused"]].map(([k, l]) => `<button class="chip ${d.mode === k ? "on" : ""}" data-m="${k}">${l}</button>`).join("");
-    $$("#sim [data-m]").forEach(b => b.onclick = () => sim(b.dataset.m));
-  } catch (e) { $("#sim").innerHTML = `<span class="error">${esc(e.message)}</span>`; }
-}
 $("#signout").onclick = A.logout;
-status(); sim();
+status();
 })();

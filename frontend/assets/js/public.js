@@ -12,7 +12,9 @@ const href = (k, h) => u && k !== "home" ? { overview: "overview.html", map: "ma
 const nav = document.createElement("header");
 nav.className = "pnav";
 nav.innerHTML = `<div class="wrap"><a href="index.html" aria-label="Lilikas na ga? home">${LNG.brandHtml("horizontal")}</a>
-  <nav id="pnav-links" aria-label="Main">${links.map(([k, h, l]) => `<a href="${href(k, h)}" class="${k === active ? "on" : ""}" data-i18n>${l}</a>`).join("")}</nav>
+  <nav id="pnav-links" aria-label="Main">${links.map(([k, h, l]) => `<a href="${href(k, h)}" class="${k === active ? "on" : ""}" data-i18n>${l}</a>`).join("")}
+    <div class="nav-extra"><span class="lang" role="group" aria-label="Language"><button data-lang="en">EN</button> / <button data-lang="fil">Filipino</button></span>
+      <a class="btn primary sm" href="overview.html">${u ? "Open app" : '<span data-i18n>Explore as guest</span>'}</a></div></nav>
   <div class="right"><span class="lang" role="group" aria-label="Language"><button data-lang="en">EN</button> / <button data-lang="fil">Filipino</button></span>
     ${u ? `<a class="login" href="overview.html">${icon("user")} ${esc(u.first_name)}</a>` : `<a class="login" href="login.html" data-i18n>Log in</a>`}
     <a class="btn dark sm" href="overview.html">${u ? "Open app" : '<span data-i18n>Explore as guest</span>'}</a>

@@ -26,7 +26,7 @@ def load_centers():
 CENTERS = load_centers()
 SIM_INTERVAL = float(os.environ.get("SIM_INTERVAL", 5))  # seconds between updates
 LOCK = threading.Lock()
-SIM = {"mode": "calm"}   # calm | storm | paused
+SIM = {"mode": os.environ.get("SIM_MODE", "paused")}   # calm | storm | paused. Off unless SIM_MODE is set (demos only)
 LIVE = {c["id"]: {"occupied": c["occupied"], "status": c["status"], "updated": None} for c in CENTERS}
 STATIC = {}              # hazard info per center, computed once (it never changes)
 BY_ID = {c["id"]: c for c in CENTERS}

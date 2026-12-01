@@ -785,7 +785,7 @@ async function sendReport() {
   const payload = d.payload || (d.payload = payloadOf(d));
   try {
     const j = await api("/api/assist/report", { method: "POST", body: payload });
-    S.sent = { ...j, payload }; renderSent();
+    S.sent = { ...j, payload }; remember(j, payload); renderSent();
   } catch (e) {
     if (e.status === 0) { queue(payload); S.sent = { payload, offline: true }; return renderOffline(); }
     d.sending = false; S.err = e.message + " Tap Send now to try again."; S.paused = true; renderDraft();
@@ -825,13 +825,16 @@ function renderOffline() {
 function cancelDraft() { clearInterval(cdTimer); S.draft = null; S.err = null; renderHome(); say("Report cancelled."); }
 
 // ---------------------------------------------------------------- offline outbox
+// Reports sent from this browser, newest first, so the Alerts page can show their status (id + private client code).
+function remember(j, p) { if (!j || !j.id || !p.client_id) return; const list = store.get("myReports", []).filter(r => r.id !== j.id);
+  store.set("myReports", [{ id: j.id, code: p.client_id, type: p.report_type, created: j.created || new Date().toISOString() }, ...list].slice(0, 20)); }
 function queue(payload) { S.queue = S.queue.filter(q => q.client_id !== payload.client_id); S.queue.push({ ...payload, queued_at: new Date().toISOString() }); store.set("outbox", S.queue); }
 let flushing = false;
 async function flush(manual) {
   if (flushing || !S.queue.length) return; flushing = true;
   let sent = 0;
   for (const q of [...S.queue]) {
-    try { await api("/api/assist/report", { method: "POST", body: q }); S.queue = S.queue.filter(x => x.client_id !== q.client_id); store.set("outbox", S.queue); sent++; }
+    try { remember(await api("/api/assist/report", { method: "POST", body: q }), q); S.queue = S.queue.filter(x => x.client_id !== q.client_id); store.set("outbox", S.queue); sent++; }
     catch (e) { if (e.status === 0) break; S.queue = S.queue.filter(x => x.client_id !== q.client_id); store.set("outbox", S.queue); }
   }
   flushing = false;

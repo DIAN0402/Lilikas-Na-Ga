@@ -1,6 +1,6 @@
 /* Offline support: keeps the website's own files (pages, styles, scripts, images) so the app still opens with no
    signal. API calls are never cached here; Assist keeps its own copy of the guides and an outbox for reports. */
-const CACHE = "lilikas-v31";
+const CACHE = "lilikas-v41";
 const SHELL = ["index.html", "overview.html", "map.html", "alerts.html", "preparedness.html", "location.html", "share.html",
   "alert-preferences.html", "route.html", "methodology.html", "login.html", "signup.html", "info.html",
   "assets/css/theme.css", "assets/css/app.css", "assets/css/pages.css", "assets/css/public.css",

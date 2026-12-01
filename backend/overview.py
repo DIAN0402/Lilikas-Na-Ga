@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import jsonify, request
 
+import alerts
 import assist
 
 PHT = timezone(timedelta(hours=8))
@@ -64,8 +65,8 @@ def score(sit, hazards):
         factors.append(f"{slide} landslide susceptibility")
     if "rain_heavy" in tags:
         factors.append("Heavy rainfall")
-    elif sit.get("rain_mm"):
-        factors.append(f"{sit['rain_mm']:g} mm rain")
+    elif sit.get("temp_c") is not None:
+        factors.append(f"{sit['temp_c']:g}°C now")
     if "rain_advisory" in tags:
         factors.append("Rainfall advisory")
     if "storm_near" in tags:
@@ -92,7 +93,7 @@ def build(lat, lon, assess_fn, feed_fn, centers_fn):
     meta = LEVELS[level]
     why = " and ".join(f.lower() if i else f for i, f in enumerate(factors[:2])) or "Current conditions"
     try:
-        feed = [a for a in feed_fn() if not a.get("expired")]
+        feed = [a for a in feed_fn() if not a.get("expired") and alerts.applies_to(a, sit["barangay"])]
     except Exception:
         feed = []
     order = next((a for a in feed if a.get("evac_order")), None)
@@ -105,7 +106,7 @@ def build(lat, lon, assess_fn, feed_fn, centers_fn):
                  "title": f"{meta['label']} · {meta['action']}", "text": meta["text"].format(why=why),
                  "factors": factors, "susceptibility": hazards.get("flood") or "Not assessed",
                  "hazards": hazards},
-        "rain": {"last_3h_mm": sit["rain_mm"], "heavy": "rain_heavy" in sit["tags"],
+        "rain": {"last_3h_mm": sit["rain_mm"], "temp_c": sit.get("temp_c"), "heavy": "rain_heavy" in sit["tags"],
                  "heavy_mm": assist.RAIN_HEAVY_MM, "week": week_job.result()},
         "evacuation_order": {"active": bool(order), "title": order["title"] if order else None,
                              "source": order["source"] if order else None},

@@ -61,7 +61,7 @@ function renderRisk(d) {
     <span class="help-tag">${icon("heart")}Batangas City responders are ready to help</span>
     <h2><span class="ib">${icon(r.level === "low" ? "checkCircle" : "alert")}</span>${esc(r.title)}</h2>
     <p>${esc(r.text)}</p>
-    <div class="tiles"><div>Susceptibility<b>${esc(r.susceptibility)}</b></div><div>Rainfall<b>${d.rain.last_3h_mm == null ? "–" : d.rain.last_3h_mm + " mm"}</b></div><div>Order<b>${d.evacuation_order.active ? "Active" : "None"}</b></div></div>
+    <div class="tiles"><div>Susceptibility<b>${esc(r.susceptibility)}</b></div><div>Temperature<b>${d.rain.temp_c == null ? "–" : d.rain.temp_c + "°C"}</b></div><div>Order<b>${d.evacuation_order.active ? "Active" : "None"}</b></div></div>
     <div class="order ${d.evacuation_order.active ? "on" : ""}">${icon("info")}${d.evacuation_order.active
       ? `Official evacuation order: ${esc(d.evacuation_order.title)} (${esc(d.evacuation_order.source)}). Follow local authorities.`
       : LNG.t("No official evacuation order")}</div>
@@ -104,7 +104,7 @@ function renderRain(d, w) {
 
 async function renderWhy(d) {
   $("#why-chips").innerHTML = d.risk.factors.length
-    ? d.risk.factors.map((f, i) => `${i ? '<span class="muted">+</span>' : ""}<span class="pill red">${icon(/rain/i.test(f) ? "rain" : /flood/i.test(f) ? "waves" : /landslide/i.test(f) ? "mountain" : /storm/i.test(f) ? "wind" : "info")} ${esc(f)}</span>`).join("")
+    ? d.risk.factors.map((f, i) => `${i ? '<span class="muted">+</span>' : ""}<span class="pill red">${icon(/rain|°C/i.test(f) ? "rain" : /flood/i.test(f) ? "waves" : /landslide/i.test(f) ? "mountain" : /storm/i.test(f) ? "wind" : "info")} ${esc(f)}</span>`).join("")
     : `<span class="pill">No special hazard detected</span>`;
   const facts = d.evidence.map(e => e.text);
   const box = $("#why-text");

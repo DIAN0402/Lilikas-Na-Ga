@@ -82,9 +82,11 @@ try:
         print('  AI: NOT WORKING - %s' % (c.get('error') or d.get('last_error') or 'no answer from the AI service'))
 except Exception:
     print('  AI: could not check (the backend did not answer the AI test)')"
-echo "  Website:  http://localhost:5173"
+echo "  Website:  http://127.0.0.1:5173"
 echo "  API:      http://127.0.0.1:5000/api/health"
-echo "  Admin:    http://localhost:5174   (separate staff site; first time, set up the first admin with the admin key above)"
+echo "  Admin:    http://127.0.0.1:5174   (separate staff site; first time, set up the first admin with the admin key above)"
 echo "  Press Ctrl+C to stop."
-open "http://localhost:5173"
+# Open the site in Chrome (best for the map, voice and location); fall back to the default browser if Chrome is missing.
+# 127.0.0.1 (not "localhost") so the page and the API at 127.0.0.1:5000 count as the same machine for Chrome.
+open -a "Google Chrome" "http://127.0.0.1:5173" 2>/dev/null || open "http://127.0.0.1:5173"
 wait

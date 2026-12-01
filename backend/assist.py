@@ -105,6 +105,16 @@ def rain_last_3h(lat, lon):
     return _cached(("rain", round(lat, 2), round(lon, 2)), 600, fetch)
 
 
+def temp_now(lat, lon):
+    """Current air temperature in °C (Open-Meteo, via the weather card's cached call). None if unavailable."""
+    import weather                                              # imported here: weather is loaded after assist
+    try:
+        t = (weather.fetch_forecast(lat, lon).get("current") or {}).get("temperature_2m")
+        return None if t is None else round(float(t), 1)
+    except Exception:
+        return None
+
+
 def parse_rain(body, now):
     """Sum the three hourly totals ending at the current hour. Each value is the rain of the hour before its time."""
     times, vals = body["hourly"]["time"], body["hourly"]["precipitation"]
@@ -144,12 +154,18 @@ def best_center(lat, lon, centers_fn):
                      "minutes": best["duration_min"], "km": best["distance_km"]}
 
 
+def _covers(alert, barangay):
+    """Staff alerts aimed at other barangays do not change this place's situation (see alerts.applies_to)."""
+    import alerts                                               # imported here: alerts is loaded after assist
+    return alerts.applies_to(alert, barangay)
+
+
 def build_situation(lat, lon, assess_fn, feed_fn, centers_fn):
     """Everything Assist knows about this place right now. All of it comes from data, nothing is guessed."""
     tags, chips, evidence = set(), [], []
     # the three outside lookups run at the same time, so a slow service does not add up
     jobs = {"place": _POOL.submit(place_name, lat, lon), "rain": _POOL.submit(rain_last_3h, lat, lon),
-            "center": _POOL.submit(best_center, lat, lon, centers_fn)}
+            "center": _POOL.submit(best_center, lat, lon, centers_fn), "temp": _POOL.submit(temp_now, lat, lon)}
     barangay = jobs["place"].result()
     chips.append(f"Brgy. {barangay}" if barangay else "Your location")
 
@@ -170,16 +186,18 @@ def build_situation(lat, lon, assess_fn, feed_fn, centers_fn):
         chips.append(f"{levels['landslide']} landslide risk")
         evidence.append({"kind": "landslide", "text": f"Your location has {lvl} mapped landslide hazard"})
 
-    rain = jobs["rain"].result()
-    if rain is not None and rain >= 1:
-        chips.append(f"{rain:g} mm rain")
-        evidence.append({"kind": "rain", "text": f"{rain:g} mm of rain in the last 3 hours"})
-        if rain >= RAIN_HEAVY_MM:
-            tags.add("rain_heavy")
+    rain, temp = jobs["rain"].result(), jobs["temp"].result()
+    if temp is not None:                                       # the site shows weather in °C, not rain millimetres
+        chips.append(f"{temp:g}°C")
+    if rain is not None and rain >= RAIN_HEAVY_MM:            # rain still counts for the risk; heavy rain is named
+        tags.add("rain_heavy")
+        evidence.append({"kind": "rain", "text": "Heavy rain in the last 3 hours"})
+    elif rain is not None and rain >= 1:
+        evidence.append({"kind": "rain", "text": "Some rain in the last 3 hours"})
 
     now = datetime.now(PHT)
     try:
-        alerts = [a for a in feed_fn() if not a.get("expired")]
+        alerts = [a for a in feed_fn() if not a.get("expired") and _covers(a, barangay)]
     except Exception:
         alerts = []
     if any(a["category"] == "rain_flood" for a in alerts):
@@ -207,7 +225,8 @@ def build_situation(lat, lon, assess_fn, feed_fn, centers_fn):
     center = jobs["center"].result()
     if center:
         tags.add("center")
-    return {"barangay": barangay, "tags": tags, "chips": chips, "evidence": evidence, "rain_mm": rain, "center": center}
+    return {"barangay": barangay, "tags": tags, "chips": chips, "evidence": evidence, "rain_mm": rain, "temp_c": temp,
+            "center": center}
 
 
 # ----------------------------------------------------------------------
@@ -949,6 +968,25 @@ def init_app(app, need_admin, assess_fn, feed_fn, centers_fn, who=lambda: None):
             return jsonify(id=saved["id"], created=saved["created"], duplicate=True,
                            **after_report(saved, assess_fn, feed_fn, centers_fn)), 200
         return jsonify(id=row["id"], created=row["created"], **after_report(row, assess_fn, feed_fn, centers_fn)), 201
+
+    @app.get("/api/assist/my-reports")
+    def api_my_reports():
+        """Status of reports this browser sent. `refs` is "id:client_id,..." (both are needed, so nobody can look up
+        someone else's report). Only the type, time and status come back: no staff notes or names."""
+        out = []
+        for ref in str(request.args.get("refs", "")).split(",")[:20]:
+            rid, _, cid = ref.partition(":")
+            if not rid or not cid:
+                continue
+            row = _report(db.one("SELECT * FROM reports WHERE id = ? AND client_id = ?", (rid[:20], cid[:40])))
+            if not row:
+                continue
+            changed = next((h.get("at") for h in reversed(row.get("history") or []) if "status" in str(h.get("what", ""))), None)
+            status = "verified" if row["status"] == "seen" else row["status"]
+            out.append({"id": row["id"], "report_type": row.get("report_type"), "water_level": row.get("water_level"),
+                        "barangay": row.get("barangay") or "", "created": row.get("created"), "status": status,
+                        "status_changed": changed})
+        return jsonify(reports=out)
 
     @app.post("/api/assist/translate")
     def api_assist_translate():

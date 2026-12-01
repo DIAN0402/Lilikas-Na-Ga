@@ -111,8 +111,19 @@ def _message(alert):
 # Database helpers
 # ----------------------------------------------------------------------
 def _contacts():
+    """Every alert contact, with the barangay its resident saved (so barangay alerts reach only that area)."""
     rows = db.query("SELECT * FROM alert_contacts ORDER BY created")
-    return [dict(row) for row in rows]
+    homes = {}
+    out = []
+    for row in rows:
+        contact = dict(row)
+        uid = contact.get("user_id")
+        if uid not in homes:
+            user = db.one("SELECT preferences FROM users WHERE id = ?", (uid,))
+            homes[uid] = (db.loads(user["preferences"], {}) or {}).get("barangay") if user else None
+        contact["barangay"] = homes[uid]
+        out.append(contact)
+    return out
 
 
 def _contacts_for(user_id):
@@ -202,6 +213,9 @@ def dispatch_once(feed=None, contacts=None, email_sender=None, sms_sender=None):
             for contact in contacts:
                 channel = contact.get("channel")
                 if channel not in ("email", "sms") or not delivery.channel_configured(channel):
+                    summary["skipped"] += 1
+                    continue
+                if not alerts.applies_to(alert, contact.get("barangay")):   # aimed at other barangays
                     summary["skipped"] += 1
                     continue
                 if _posted_before_contact(alert, contact):

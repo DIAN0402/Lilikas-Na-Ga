@@ -46,11 +46,9 @@ function renderDetail(a) {
       ${a.advisory_url ? `<a class="btn" href="${esc(a.advisory_url)}" target="_blank" rel="noopener">About this source ${icon("ext")}</a>` : `<a class="btn" href="methodology.html#alerts">About this source</a>`}</div>`;
   LNG.applyI18n(el);
 }
-function renderStatus(d) {
-  const msgs = [];
-  if (d.status && d.status.last_error) msgs.push("Earthquake feed: " + d.status.last_error);
-  if (d.storm_status && d.storm_status.last_error) msgs.push("Storm feed: " + d.storm_status.last_error);
-  $("#feed-status").innerHTML = msgs.length ? `<div class="notice warn" style="margin-bottom:14px">${icon("info")}<span>Some alert sources are not available, so this list may be incomplete. ${msgs.map(esc).join(" ")}</span></div>` : "";
+function renderStatus() {
+  // Feed problems (missing keys, unreachable sources) are shown to staff on the admin site's Settings page, not here.
+  $("#feed-status").innerHTML = "";
 }
 async function load() {
   try { const d = await api("/api/feed"); feed = d.alerts || []; renderStatus(d); render(); }
@@ -62,5 +60,34 @@ function notifState() {
   $("#notif-state").textContent = on ? "On" : "Off"; $("#notif-state").className = "badge " + (on ? "ok" : "off");
   $("#notif-btn").lastChild.textContent = on ? " Change preferences" : " Enable notifications";
 }
-notifState(); load(); setInterval(load, 60000);
+// ---------------------------------------------------------------- your reports (status set by the city team)
+const RTYPE = { flood: "Flood", landslide: "Landslide", earthquake: "Earthquake", fire: "Fire", other: "Other emergency" };
+const RSTEP = ["new", "verified", "responding", "resolved"];
+const RSTATUS = {
+  new: ["info", "Received", "The city team has your report and will check it."],
+  verified: ["warn", "Verified", "The team checked your report and confirmed it."],
+  responding: ["high", "Team responding", "Responders are on the way or working on it."],
+  resolved: ["ok", "Resolved", "The team marked this as handled."],
+  false_alarm: ["off", "Closed", "The team checked and found no emergency. Call 911 if you still need help."],
+};
+async function loadMine() {
+  const box = $("#myrep-list"), mine = LNG.store.get("myReports", []), waiting = LNG.store.get("outbox", []);
+  const queued = waiting.map(q => `<div class="rep"><div class="rep-top"><b>${esc(RTYPE[q.report_type] || "Report")}</b><span class="badge off">${icon("clock")} Waiting for signal</span></div>
+    <small>Saved ${fmtTime(q.queued_at, true)}. It will be sent when you are back online.</small></div>`).join("");
+  if (!mine.length) { box.innerHTML = queued || `<p class="muted serif" style="font-size:13px">No reports yet. Use <b>Hey Lilikas</b> or the red Report button to tell the city team what is happening.</p>`; return; }
+  try {
+    const d = await api("/api/assist/my-reports?refs=" + encodeURIComponent(mine.map(r => r.id + ":" + r.code).join(",")));
+    const byId = Object.fromEntries((d.reports || []).map(r => [r.id, r]));
+    box.innerHTML = queued + mine.map(m => {
+      const r = byId[m.id]; if (!r) return "";
+      const [cls, label, note] = RSTATUS[r.status] || RSTATUS.new, step = RSTEP.indexOf(r.status);
+      return `<div class="rep"><div class="rep-top"><b>${esc(RTYPE[r.report_type] || "Report")}</b><span class="badge ${cls}">${esc(label)}</span></div>
+        <small>Sent ${fmtTime(r.created, true)}${r.barangay ? " · " + esc(/^brgy/i.test(r.barangay) ? r.barangay : "Brgy. " + r.barangay) : ""}${r.status_changed ? " · updated " + fmtTime(r.status_changed, true) : ""} · Ref ${esc(r.id)}</small>
+        <div class="track ${r.status === "false_alarm" ? "stop" : ""}">${RSTEP.map((_, i) => `<span class="${r.status === "false_alarm" || i <= step ? "on" : ""}"></span>`).join("")}</div>
+        <small>${esc(note)}</small></div>`;
+    }).join("");
+  } catch (e) { box.innerHTML = queued + `<div class="notice warn">${esc(e.message)}</div>`; }
+}
+$("#myrep-refresh").onclick = loadMine;
+notifState(); load(); loadMine(); setInterval(load, 60000); setInterval(loadMine, 60000);
 })();

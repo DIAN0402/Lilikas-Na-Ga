@@ -38,7 +38,11 @@ def barangay_name(raw):
     s = str(raw or "").strip()
     s = re.sub(r",?\s*(batangas city|batangas)\s*$", "", s, flags=re.I)
     s = re.sub(r"^(brgy\.?|barangay)\s+", "", s, flags=re.I).strip(" ,")
-    return "" if s.lower() in ("", "selected place", "saved area", "your location", "batangas city") else s[:60]
+    if not s or re.fullmatch(r"-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?", s):     # bare coordinates are not a barangay
+        return ""
+    if re.match(r"(selected place|saved area|your location|your device location|batangas city|pinned spot)\b", s, re.I):
+        return ""
+    return s[:60]
 
 
 def _users():

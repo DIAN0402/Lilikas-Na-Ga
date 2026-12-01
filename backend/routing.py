@@ -11,13 +11,14 @@ Given a person's location, pick the best evacuation center and the road route to
 
 Closed, unavailable and full centers are never recommended.
 
-Routes come from an OSRM server (free public demo server by default, no key needed):
-    OSRM_WALKING_URL   default https://routing.openstreetmap.de/routed-foot
-Drive and Walk draw the SAME route (the walking route). Walk shows the walking time from the server;
-Drive shows an estimated driving time for the same distance at DRIVE_KMH (default 30 km/h, a cautious
-speed for crowded evacuation roads). Set DRIVE_KMH to change it.
-If the routing server cannot be reached, the app falls back to straight-line estimates and says so.
-The public demo server is for light use. For heavy use, run your own OSRM and set the URL above.
+Road routes come from free public OpenStreetMap routing servers (no key needed):
+    OSRM_WALKING_URL   walking routes, default https://routing.openstreetmap.de/routed-foot
+    VALHALLA_URL       backup for walking, and car routes for Drive, default https://valhalla1.openstreetmap.de
+Walk uses OSRM first and Valhalla if OSRM cannot be reached (some networks block it). Drive follows real car
+roads from Valhalla (falling back to the walking route) and shows an estimated driving time at DRIVE_KMH
+(default 30 km/h, a cautious speed for crowded evacuation roads). Set DRIVE_KMH to change it.
+If no routing server can be reached, the app falls back to straight-line estimates and says so.
+The public servers are for light use. For heavy use, run your own OSRM / Valhalla and set the URLs above.
 
 This is a planning aid, not an official evacuation plan: roads can be flooded or blocked.
 """
@@ -26,6 +27,7 @@ import os
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -38,18 +40,23 @@ from geo import haversine_km
 from settings import LAYERS_DIR
 
 ROUTE_SERVER = os.environ.get("OSRM_WALKING_URL", "https://routing.openstreetmap.de/routed-foot").rstrip("/")
+VALHALLA_SERVER = os.environ.get("VALHALLA_URL", "https://valhalla1.openstreetmap.de").rstrip("/")
+VALHALLA_COSTING = {"walking": "pedestrian", "driving": "auto"}
+SERVER_RETRY_SECONDS = 300            # after a server fails, skip it for 5 minutes instead of waiting on it every time
 MODES = ("driving", "walking")
 DRIVE_KMH = float(os.environ.get("DRIVE_KMH", 30))
 FALLBACK_KMH = {"driving": DRIVE_KMH, "walking": 4.5}   # used only when no routing server answers
 DETOUR = 1.4                                         # roads are longer than straight lines
 HTTP_TIMEOUT = 8
-CACHE_SECONDS = 120
+CACHE_SECONDS = 1800                                 # routes between the same points rarely change
 MAX_POOL = 8                                         # centers compared per request
 ROUTES_SHOWN = 3                                     # road geometries fetched per request
 MAX_START_KM = 60                                    # refuse starting points farther than this from every center
 
 _cache = {}
 _cache_lock = threading.Lock()
+_down_until = {}                                     # server name -> time it may be tried again
+USER_AGENT = "LilikasNaGa/2.0 (Batangas City evacuation planner)"
 
 
 # ----------------------------------------------------------------------
@@ -62,7 +69,7 @@ def _http_json(url):
         hit = _cache.get(url)
         if hit and now - hit[0] < CACHE_SECONDS:
             return hit[1]
-    req = urllib.request.Request(url, headers={"User-Agent": "BatangasHazardApp/1.0", "Accept": "application/json"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     with _cache_lock:
@@ -84,33 +91,118 @@ def _minutes(profile, walk_minutes, km):
     return km / DRIVE_KMH * 60.0 if profile == "driving" else walk_minutes
 
 
-def road_table(profile, origin, dests):
-    """One request: travel time (min) and distance (km) from origin to every destination.
-    Returns a list of (minutes, km) or None per destination. Raises on network failure."""
+def _usable(server):
+    return time.time() >= _down_until.get(server, 0)
+
+
+def _try_servers(attempts):
+    """Run (server, fn) attempts in order and return the first answer. A failing server is skipped for a few
+    minutes. Raises the last error when none of them answers."""
+    err = None
+    for server, fn in attempts:
+        if not _usable(server):
+            continue
+        try:
+            out = fn()
+            _down_until.pop(server, None)
+            return out
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError, KeyError, IndexError, TypeError) as exc:
+            err = exc
+            no_route = isinstance(exc, (ValueError, KeyError, IndexError, TypeError)) or (
+                isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code != 429)  # "can't route there"
+            if not no_route:                         # network trouble or an overloaded server: skip it for a while
+                _down_until[server] = time.time() + SERVER_RETRY_SECONDS
+    raise err or ValueError("no routing server available")
+
+
+def _servers(profile):
+    """Which servers to ask, in order: walking prefers OSRM; driving needs Valhalla for real car roads."""
+    return ("valhalla", "osrm") if profile == "driving" else ("osrm", "valhalla")
+
+
+def _decode_polyline6(text):
+    """Valhalla's encoded route shape (polyline, 6 decimals) -> [(lat, lon), ...]."""
+    coords, index, lat, lon = [], 0, 0, 0
+    while index < len(text):
+        for axis in (0, 1):
+            shift = result = 0
+            while True:
+                b = ord(text[index]) - 63
+                index += 1
+                result |= (b & 0x1F) << shift
+                shift += 5
+                if b < 0x20:
+                    break
+            delta = ~(result >> 1) if result & 1 else result >> 1
+            if axis == 0:
+                lat += delta
+            else:
+                lon += delta
+        coords.append((lat / 1e6, lon / 1e6))
+    return coords
+
+
+def _valhalla_url(endpoint, body):
+    return f"{VALHALLA_SERVER}/{endpoint}?json=" + urllib.parse.quote(json.dumps(body, separators=(",", ":")))
+
+
+def _osrm_table(profile, origin, dests):
     pts = [origin] + [(c["lat"], c["lon"]) for c in dests]
     url = (f"{ROUTE_SERVER}/table/v1/foot/{_coords(pts)}"
            f"?sources=0&destinations={';'.join(str(i) for i in range(1, len(pts)))}&annotations=duration,distance")
     body = _http_json(url)
     if body.get("code") != "Ok":
         raise ValueError(body.get("message") or body.get("code") or "routing error")
-    out = []
-    for dur, dist in zip(body["durations"][0], body["distances"][0]):
-        out.append((_minutes(profile, dur / 60.0, dist / 1000.0), dist / 1000.0)
-                   if dur is not None and dist is not None else None)
-    return out
+    return [(_minutes(profile, dur / 60.0, dist / 1000.0), dist / 1000.0) if dur is not None and dist is not None else None
+            for dur, dist in zip(body["durations"][0], body["distances"][0])]
 
 
-def road_route(profile, origin, dest):
-    """Road geometry [[lat, lon], ...] with (minutes, km). Raises on failure."""
+def _valhalla_table(profile, origin, dests):
+    body = _http_json(_valhalla_url("sources_to_targets", {
+        "sources": [{"lat": origin[0], "lon": origin[1]}],
+        "targets": [{"lat": c["lat"], "lon": c["lon"]} for c in dests],
+        "costing": VALHALLA_COSTING[profile], "units": "kilometers"}))
+    cells = sorted(body["sources_to_targets"][0], key=lambda x: x["to_index"])
+    return [(_minutes(profile, x["time"] / 60.0, x["distance"]), x["distance"])
+            if x.get("time") is not None and x.get("distance") is not None else None for x in cells]
+
+
+def road_table(profile, origin, dests):
+    """One request: travel time (min) and distance (km) from origin to every destination.
+    Returns a list of (minutes, km) or None per destination. Raises when no routing server answers."""
+    fns = {"osrm": lambda: _osrm_table(profile, origin, dests), "valhalla": lambda: _valhalla_table(profile, origin, dests)}
+    return _try_servers((name, fns[name]) for name in _servers(profile))
+
+
+def _osrm_route(profile, origin, dest):
     url = (f"{ROUTE_SERVER}/route/v1/foot/{_coords([origin, dest])}"
            "?overview=full&geometries=geojson&steps=false")
     body = _http_json(url)
     if body.get("code") != "Ok" or not body.get("routes"):
         raise ValueError(body.get("message") or body.get("code") or "no route")
     r = body["routes"][0]
-    line = LineString(r["geometry"]["coordinates"]).simplify(2e-5, preserve_topology=False)
-    km = r["distance"] / 1000.0
-    return [[y, x] for x, y in line.coords], _minutes(profile, r["duration"] / 60.0, km), km
+    return [(y, x) for x, y in r["geometry"]["coordinates"]], r["duration"] / 60.0, r["distance"] / 1000.0
+
+
+def _valhalla_route(profile, origin, dest):
+    body = _http_json(_valhalla_url("route", {
+        "locations": [{"lat": origin[0], "lon": origin[1]}, {"lat": dest[0], "lon": dest[1]}],
+        "costing": VALHALLA_COSTING[profile], "directions_options": {"units": "kilometers"}, "directions_type": "none"}))
+    trip = body["trip"]
+    if trip.get("status") != 0 or not trip.get("legs"):
+        raise ValueError(trip.get("status_message") or "no route")
+    pts = [pt for leg in trip["legs"] for pt in _decode_polyline6(leg["shape"])]
+    return pts, trip["summary"]["time"] / 60.0, trip["summary"]["length"]
+
+
+def road_route(profile, origin, dest):
+    """Road geometry [[lat, lon], ...] with (minutes, km). Raises when no routing server answers."""
+    fns = {"osrm": lambda: _osrm_route(profile, origin, dest), "valhalla": lambda: _valhalla_route(profile, origin, dest)}
+    pts, walk_or_drive_min, km = _try_servers((name, fns[name]) for name in _servers(profile))
+    if len(pts) < 2:
+        raise ValueError("no route")
+    line = LineString([(x, y) for y, x in pts]).simplify(2e-5, preserve_topology=False)
+    return [[y, x] for x, y in line.coords], _minutes(profile, walk_or_drive_min, km), km
 
 
 # ----------------------------------------------------------------------
@@ -193,7 +285,7 @@ def describe(c, minutes, km, exposure, rank, pool_size, road, profile):
         reasons.append(f"Best overall of {pool_size} centers with space")
     reasons.append(f"{minutes:.0f} min, {km:.1f} km" + ("" if road else " (estimate)"))
     if profile == "driving":
-        reasons.append(f"Drive time is an estimate at {DRIVE_KMH:g} km/h along the walking route")
+        reasons.append(f"Drive time is an estimate at {DRIVE_KMH:g} km/h (a cautious speed for crowded evacuation roads)")
     pct = round(c["occupied"] / c["capacity"] * 100) if c["capacity"] else 100
     reasons.append(f"{spaces_left(c)} spaces left ({pct}% full)")
     if c.get("suitability"):

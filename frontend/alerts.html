@@ -21,6 +21,11 @@
   <div class="alert-grid">
     <div class="alist" id="list"><div class="card pad"><div class="skel" style="height:80px"></div></div></div>
     <section class="card pad adetail" id="detail" aria-live="polite"></section>
+    <section class="card pad myrep" id="myreports" aria-live="polite">
+      <div class="between"><h3 class="sec-title" style="margin:0">Your reports</h3><button class="link" id="myrep-refresh" type="button">Refresh</button></div>
+      <p class="muted serif" style="font-size:12.5px;margin:6px 0 12px">Reports you sent with Lilikas Assist from this device, and what the city team has done with them.</p>
+      <div id="myrep-list"></div>
+    </section>
   </div>
   <section class="card pad notif" id="notif">
     <div><h3><i data-icon="bell" style="color:var(--red)"></i> Choose whether to receive notifications <span class="badge off" id="notif-state">Off</span></h3>
