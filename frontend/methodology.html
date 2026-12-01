@@ -24,15 +24,15 @@
     <ul><li><b>High risk · Prepare</b>: a high mapped hazard plus heavy rain, an advisory or a nearby storm.</li><li><b>Moderate risk · Stay alert</b>: a high mapped hazard, or current weather or earthquake activity.</li><li><b>Low risk · Stay informed</b>: neither.</li></ul>
     <p>“High susceptibility” does not mean it is flooding, and the level is never an evacuation order.</p>
     <h2 id="routes">Best center and routes</h2>
-    <p>Each open center is scored in minutes (lower is better): travel time, plus a penalty when it is more than 60% full, plus penalties for high or medium hazards at the center and for the share of the road that crosses high flood or landslide zones. Closed, unavailable and full centers are never recommended. Road geometry comes from public OpenStreetMap routing services (OSRM, with Valhalla as a backup); Drive uses car routing. If routing is unreachable, straight-line estimates are shown and labelled. People checked in and center status are entered by city staff on the admin site; check with local officials before you travel.</p>
+    <p>Each open center is scored in minutes (lower is better): travel time, plus a penalty when it is more than 60% full, plus penalties for high or medium hazards at the center and for the share of the road that crosses high flood or landslide zones. Closed, unavailable and full centers are never recommended. Road geometry comes from public OpenStreetMap routing services; Drive uses car routing. When road geometry is not available, straight-line estimates are shown and labelled. People checked in and center status are entered by city staff on the admin site; check with local officials before you travel.</p>
     <h2 id="alerts">Alerts</h2>
-    <p>Earthquakes come from PHIVOLCS (via the phivocs-api service), storms from the Bagyo API (JMA, JTWC, NHC data), and rain/flood or local advisories are posted by staff. Each source is checked every few minutes. If a source is down, the Alerts page says so instead of failing silently.</p>
+    <p>Earthquakes come from PHIVOLCS (via the phivocs-api service), storms from the Bagyo API (JMA, JTWC, NHC data), and rain/flood or local advisories are posted by staff. Each source is checked every few minutes.</p>
     <h2 id="assist">How Lilikas Assist uses AI</h2>
     <ul>
       <li>The AI only <b>orders</b> guides from a fixed library and <b>fills in</b> a report draft from what you said. It never writes new safety steps and never issues orders.</li>
       <li>Everything the AI returns is checked against fixed lists. Emergency words (“nalulunod”, “trapped”, …) are caught by fixed rules, not left to the AI.</li>
       <li>The “Why this risk level?” explanation may be rephrased by the AI, but it is rejected if it reads like an order or adds numbers that were not in the evidence.</li>
-      <li>If the AI is off or not responding, simple rules do the same jobs, so Assist always works.</li>
+      <li>The same jobs also work without the AI, so Assist always works.</li>
       <li>Guides are drafts until reviewed by the Batangas City CDRRMO, and are labelled that way.</li>
     </ul>
     <h2 id="privacy">Privacy & location permissions</h2>

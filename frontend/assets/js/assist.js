@@ -23,7 +23,7 @@ const QUICK = [["Report flood", "report flood"], ["I need rescue", "I need rescu
 const S = {
   open: false, view: "home", ctx: null, ctxState: "idle", wake: false, lang: "fil-PH",   // Filipino recogniser: also understands English and Taglish; falls back to en-PH where missing
   contacts: store.get("contacts", []), interim: "", draft: null, left: 5, paused: false, editing: null, err: null,
-  sent: null, openCard: null, msg: null, queue: store.get("outbox", []), ai: null,
+  sent: null, openCard: null, msg: null, queue: store.get("outbox", []),
   chat: [], chatBusy: false, speak: store.get("speak", false), micMode: "report",
 };
 const here = () => { const l = LNG.loc(); return { lat: l.lat, lon: l.lon, label: l.label }; };
@@ -92,9 +92,6 @@ button.la-chip:hover{background:#ffffff22}
 .la-short{display:grid;grid-template-columns:1fr 1fr;gap:10px}.la-short div{border:1px solid #ffffff1f;background:#ffffff0b;border-radius:12px;padding:11px 12px}.la-short b{color:#fff;display:block}.la-short small{color:var(--mute);font-family:var(--serif)}
 .la-con{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 0;border-top:1px solid #ffffff14;font-size:12px}
 .la-add{display:flex;gap:6px;margin-top:8px}.la-add input{min-width:0;flex:1;border-radius:8px;border:1px solid #ffffff2b;background:#00000040;color:#fff;padding:7px 9px}
-.la-ai{display:inline-flex;gap:5px;align-items:center;font-size:10px;font-weight:800;letter-spacing:.04em;border-radius:99px;padding:3px 8px;margin-left:6px;text-transform:uppercase}
-.la-ai.on{background:#2fa27e33;color:#8fe0c2;border:1px solid #2fa27e66}.la-ai.off{background:#f6c45322;color:var(--yellow);border:1px solid #f6c45355}.la-ai.wait{background:#ffffff14;color:var(--mute);border:1px solid #ffffff22}
-.la-ai i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .la-tr{border:1px solid #2fa27e66;background:#123d3255;border-radius:12px;padding:11px 13px;margin:10px 0}.la-tr small{display:flex;gap:6px;align-items:center;color:#8fe0c2;font-weight:800;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
 .la-tr p{margin:5px 0 0;color:#fff;font-size:14px;line-height:1.45}.la-tr.off{border-color:#f6c45355;background:#3a2a0b55}.la-tr.off small{color:var(--yellow)}.la-tr.off p{font-size:12px;color:#f3e2b5;font-family:var(--serif)}
 .la-spin{width:16px;height:16px;border-radius:50%;border:2px solid #ffffff33;border-top-color:var(--coral-l);animation:la-s 0.8s linear infinite;display:inline-block;vertical-align:-3px}
@@ -137,31 +134,11 @@ function updateFoot() {
 }
 const body = () => { updateFoot(); return $("#la-body"); };
 const say = t => { const l = $("#la-live"); if (l) l.textContent = t; };
-const aiChip = () => S.ai == null ? `<span class="la-ai wait" title="Checking the AI…"><i></i>AI…</span>`
-  : S.ai.ok ? `<span class="la-ai on" title="${esc(S.ai.model || "")}"><i></i>AI on</span>`
-  : `<span class="la-ai off" title="${esc(S.ai.error || "")}"><i></i>AI off</span>`;
 const head = (act = "close", back) => `<div class="la-head">${back ? `<button class="la-x" data-act="${back}" aria-label="Back">${icon("arrowL")}</button>` : ""}
-  <div class="la-title">${icon("sparkle")} Lilikas Assist ${aiChip()}</div><button class="la-x" data-act="${act}" aria-label="Close">${icon("x")}</button></div>`;
+  <div class="la-title">${icon("sparkle")} Lilikas Assist</div><button class="la-x" data-act="${act}" aria-label="Close">${icon("x")}</button></div>`;
 const call911 = (big, text = "Life in danger? Call 911 now.") => `<a class="la-911 ${big ? "big" : ""}" href="tel:911">${icon("phone")} ${text}</a>`;
 
 const FOOT = supported => `<p class="la-fine" style="margin:0">${supported ? "Lilikas understands and answers in Filipino, English or Taglish automatically. Voice uses your browser’s speech service; in Chrome and Edge the audio may be processed by Google or Microsoft." : "Voice is not supported in this browser. Type instead; Lilikas understands Filipino, English and Taglish."}</p>`;
-// ---------------------------------------------------------------- is the AI connected? (one real call, cached a minute on the server)
-let aiAt = 0;
-async function checkAI(force) {
-  if (!force && Date.now() - aiAt < 60000 && S.ai) return;
-  aiAt = Date.now();
-  try {
-    const d = await api("/api/assist/ai?check=1", { timeout: 40000 });
-    S.ai = { ok: !!(d.check && d.check.ok), model: d.model, provider: d.provider, enabled: d.enabled,
-      error: d.check && d.check.error ? d.check.error : (d.enabled ? null : "No AI key is set on the server.") };
-  } catch (e) { S.ai = { ok: false, error: e.message }; }
-  $$chips();
-  if (S.view === "home") { const n = $("#la-ainote"); if (n) n.outerHTML = aiNote(); }
-}
-function $$chips() { root.querySelectorAll(".la-ai").forEach(el => { el.outerHTML = aiChip(); }); }
-const aiNote = () => S.ai && !S.ai.ok ? `<div class="la-msg" id="la-ainote"><b>The AI is not connected.</b> ${esc(S.ai.error || "")}
-  Reports still work with simple rules, but translating what you say needs the AI. <button class="la-link" data-act="aicheck">Check again</button></div>` : `<span id="la-ainote"></span>`;
-
 // ---------------------------------------------------------------- situation + guides
 let ctxSeq = 0;
 async function loadCtx(silent) {
@@ -190,10 +167,10 @@ function guideCard(g, i, open) {
     <span class="lab ${g.verified ? "" : "draft"}">${icon(g.verified ? "shield" : "info")} ${g.verified ? "Verified guide" : "Draft guide, awaiting CDRRMO review"} · ${esc(g.topic)}</span>
     ${open && g.details ? `<ul>${g.details.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}</span></button>`;
 }
-function whyBox(evidence, engine, aiOn) {
+function whyBox(evidence) {
   return `<details class="la-why"><summary>${icon("sparkle")} Why these instructions?</summary>
     <ul>${evidence.length ? evidence.map(e => `<li>${icon(EV_ICON[e.kind] || "info")}${esc(e.text)}</li>`).join("") : "<li>No special hazard is detected for your location right now.</li>"}</ul>
-    <p>Assist picks from a fixed set of guides; it does not write new steps or issue orders. ${engine === "model" ? "The AI chose the order." : `Ordered by simple rules${aiOn ? " (the AI is not responding right now)" : ""}.`}</p></details>`;
+    <p>Assist picks from a fixed set of guides; it does not write new steps or issue orders.</p></details>`;
 }
 function renderCtx() {
   const el = $("#la-ctx"); if (!el) return;
@@ -210,7 +187,7 @@ function renderCtx() {
     <h2 class="la-h2">${hasEv ? "Do this now" : "Be ready"}</h2>
     <div class="la-chips">${c.chips.map(x => `<span class="la-chip">${esc(x)}</span>`).join("")}</div>
     ${c.guides.map((g, i) => guideCard(g, i, S.openCard === g.id)).join("")}
-    ${whyBox(c.evidence, c.engine, c.ai_enabled)}
+    ${whyBox(c.evidence)}
     <button class="la-link" data-act="all" data-topic="${esc(c.topic || "")}">${c.topic ? `See all ${esc(c.topic.toLowerCase())} guides →` : "See all guides →"}</button>`;
 }
 
@@ -219,7 +196,6 @@ function renderHome() {
   S.view = "home"; clearInterval(cdTimer);
   const supported = !!SR || CAN_RECORD, notice = S.msg; S.msg = null;
   body().innerHTML = `${head()}
-  ${aiNote()}
   ${S.queue.length ? `<div class="la-queued"><span>${icon("wifiOff")} ${S.queue.length} report${S.queue.length > 1 ? "s" : ""} waiting for signal</span><button class="la-link" data-act="flush">Try again</button></div>` : ""}
   <div class="la-card la-wake"><span class="la-dot ${S.wake ? "on" : ""}" id="la-dot"></span>
     <div class="tx"><b>Listening for “Hey Lilikas”</b><small id="la-wake-sub">${supported ? (S.wake ? "Only while this tab is open" : "Off. Turn on to use your voice hands-free") : "Not supported in this browser"}</small></div>
@@ -544,7 +520,8 @@ function abortCapture() { if (recKill) recKill(); if (capKill) capKill(); const 
 const SUGGEST = ["Ano ang panahon dito ngayon?", "Ano ang dapat kong ihanda para sa bagyo?", "Where is my nearest evacuation center?", "What do I do during an earthquake?"];
 function bubble(m, i) {
   if (m.role === "user") return `<div class="la-b me">${esc(m.content)}</div>`;
-  return `<div class="la-b bot">${esc(m.content)}${m.engine === "rules" ? `<span class="src">Simple answer (the AI is not available). Always follow local officials.</span>` : `<span class="src">${m.weather ? "AI answer. Weather is Open-Meteo model data, not an official PAGASA forecast." : m.web ? "AI answer, checked on the web. For safety decisions, follow local officials." : "AI answer. For safety decisions, follow local officials."}</span>`}</div>
+  const src = m.weather ? "Weather is Open-Meteo model data, not an official PAGASA forecast." : m.web ? "Checked on the web. For safety decisions, follow local officials." : "For safety decisions, follow local officials.";
+  return `<div class="la-b bot">${esc(m.content)}<span class="src">${src}</span></div>
     <div class="la-bx">${(m.guides || []).map((g, j) => guideCard(g, j, S.openCard === g.id)).join("")}
       ${m.suggest_report ? `<button class="la-btn white block" data-act="chatreport" data-i="${i}">${icon("send")} Send this as a report</button>` : ""}
       ${m.emergency ? call911(true) : ""}</div>`;
@@ -578,12 +555,12 @@ async function sendChat(text, byVoice) {
   try {
     const d = await api("/api/assist/chat", { method: "POST", timeout: 45000,
       body: { lat: p.lat, lon: p.lon, messages: S.chat.map(m => ({ role: m.role, content: m.content })) } });
-    S.chat.push({ role: "assistant", content: d.reply, guides: d.guides || [], emergency: d.emergency, suggest_report: d.suggest_report, engine: d.engine, weather: !!d.weather, web: !!d.web, from: text });
+    S.chat.push({ role: "assistant", content: d.reply, guides: d.guides || [], emergency: d.emergency, suggest_report: d.suggest_report, weather: !!d.weather, web: !!d.web, from: text });
     if (byVoice || S.speak) speak(d.reply, byVoice);
   } catch (e) {
     const g = offlineGuides(/baha|flood|tubig/i.test(text) ? "flood" : "other");
-    S.chat.push({ role: "assistant", content: (e.status === 0 ? "I can't reach the server right now. " : e.message + " ") + (g.length ? "These saved guides may help:" : ""),
-      guides: g, emergency: /trap|naipit|nalulunod|drown|saklolo|help me|sugatan|injured|sunog|fire/i.test(text), engine: "rules", from: text });
+    S.chat.push({ role: "assistant", content: (e.status === 0 ? "I can't connect right now. " : e.message + " ") + (g.length ? "These saved guides may help:" : ""),
+      guides: g, emergency: /trap|naipit|nalulunod|drown|saklolo|help me|sugatan|injured|sunog|fire/i.test(text), from: text });
   }
   S.chat = S.chat.slice(-30);
   S.chatBusy = false; if (S.view === "chat" || S.view === "listening") renderChat();
@@ -708,7 +685,7 @@ async function reportFrom(text) {
   text = String(text).trim(); if (!text) return;
   S.view = "drafting"; S.msg = null;
   body().innerHTML = `${head("cancel")}<div class="la-heard"><small>We heard</small><p>“${esc(text)}”</p></div>
-    <p class="la-fine" style="margin-top:12px"><span class="la-spin"></span> ${S.ai && S.ai.ok ? "Understanding and translating what you said…" : "Reading what you said…"}</p>${call911(false)}`;
+    <p class="la-fine" style="margin-top:12px"><span class="la-spin"></span> Reading what you said…</p>${call911(false)}`;
   let d;
   try { d = await api("/api/assist/draft-report", { method: "POST", body: { text } }); }
   catch (e) {
@@ -719,8 +696,7 @@ async function reportFrom(text) {
   if (S.view !== "drafting") return;
   S.draft = { report_type: d.report_type, water_level: d.water_level, people_count: d.people_count, life_in_danger: d.life_in_danger,
     needs: d.needs || [], quote: d.quote || text, note: "", sending: false,
-    language: d.language, translation: d.translation || null, translation_lang: d.translation_lang || "en", engine: d.engine };
-  if (d.engine === "model" && S.ai && !S.ai.ok) { S.ai = { ...S.ai, ok: true, error: null }; }
+    language: d.language, translation: d.translation || null, translation_lang: d.translation_lang || "en" };
   S.err = null; S.editing = null; S.left = 5;
   S.paused = S.draft.needs.includes("report_type");            // we can't send "other" without asking what it is
   renderDraft(); if (!S.paused) startCountdown();
@@ -783,7 +759,7 @@ const LANG_NAME = { en: "English", fil: "Filipino" };
 function trBlock(d) {
   if (d.translation) return `<div class="la-tr"><small>${icon("globe")} In ${LANG_NAME[d.translation_lang] || "English"} · AI translation</small><p>${esc(d.translation)}</p></div>`;
   if (d.language === "en") return "";
-  return `<div class="la-tr off"><small>${icon("globe")} Translation unavailable</small><p>${S.ai && !S.ai.ok ? "The AI is not connected, so this was read with simple rules and not translated." : "The AI did not return a translation this time."}</p></div>`;
+  return `<div class="la-tr off"><small>${icon("globe")} Original words</small><p>This will be sent in the words you used.</p></div>`;
 }
 function startCountdown() {
   clearInterval(cdTimer); S.left = 5; say("Sending your report in 5 seconds. Press Cancel to stop."); tick();
@@ -832,7 +808,7 @@ function renderSent() {
     <span class="la-tag">Picked for your situation</span><h2 class="la-h2">Do this now</h2>
     <div class="la-chips">${(s.chips || []).map(x => `<span class="la-chip">${esc(x)}</span>`).join("")}</div>
     ${(s.guides || []).map((g, i) => guideCard(g, i, false)).join("")}
-    ${whyBox((s.evidence || []).map(t => ({ kind: "report", text: t })), s.engine, true)}
+    ${whyBox((s.evidence || []).map(t => ({ kind: "report", text: t })))}
     ${family(p)}${call911(p.life_in_danger, "Call 911")}
     <div style="height:10px"></div><button class="la-btn block" data-act="home">Done</button>`;
   say("Report sent.");
@@ -891,7 +867,6 @@ root.addEventListener("click", e => {
   if (act === "geo") { location.href = "location.html?next=" + encodeURIComponent(location.pathname.split("/").pop()); return; }
   if (act === "retry") return loadCtx(false);
   if (act === "flush") return flush(true);
-  if (act === "aicheck") { S.ai = null; $$chips(); return checkAI(true); }
   if (act === "card") { S.openCard = S.openCard === el.dataset.id ? null : el.dataset.id; if (S.view === "home") renderCtx(); else if (S.view === "chat") renderChat(); return; }
   if (act === "all") return showGuides(el.dataset.topic);
   if (act === "delcon") { S.contacts.splice(+el.dataset.i, 1); store.set("contacts", S.contacts); renderHome(); $("#la-contacts").open = true; return; }
@@ -936,7 +911,6 @@ function open(view) {
   if (view === "mic") return needSetup(() => listen("report"));
   if (view === "chat") return renderChat();
   if (S.view === "chat") renderChat(); else if (S.view === "home" || !S.draft) renderHome();
-  checkAI(false);
   cacheGuides();          // the guide library stays on this device for answers with no signal
   setTimeout(() => { const x = root.querySelector(".la-x"); x && x.focus(); }, 260);
 }

@@ -29,17 +29,17 @@ async function api(path, { method = "GET", body, timeout = 20000, admin } = {}) 
   try {
     res = await fetch(API_BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal });
   } catch (e) {
-    throw new ApiError(navigator.onLine === false ? "You are offline." : "Can't reach the Lilikas server. Check that the backend is running.", 0);
+    throw new ApiError(navigator.onLine === false ? "You are offline." : "Can't connect right now. Check your internet connection and try again.", 0);
   } finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
-  if (!res.ok) throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status, data);
+  if (!res.ok) throw new ApiError((data && data.error) || "Something went wrong. Please try again.", res.status, data);
   return data;
 }
 const apiUrl = p => API_BASE + p;
 async function isWithinCityBoundary(lat, lon) {
   const result = await api(`/api/assess?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
-  if (typeof result.inside_city !== "boolean") throw new Error("The server could not verify this location.");
+  if (typeof result.inside_city !== "boolean") throw new Error("We could not verify this location.");
   return result.inside_city;
 }
 
