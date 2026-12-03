@@ -36,7 +36,7 @@ async function fetchPlan(fit) {
   const my = ++seq, l = LNG.loc(); lastPlanAt = Date.now();
   if (!plan) $("#routebox").innerHTML = `<div class="km">–</div><div class="muted serif" style="font-size:12px">Finding the best route…</div>`;
   const q = `/api/route?lat=${l.lat}&lon=${l.lon}&mode=${mode}` + (chosen ? `&to=${encodeURIComponent(chosen)}` : "") + (fac.size ? `&need=${encodeURIComponent([...fac].join(","))}` : "");
-  try { const d = await api(q, { timeout: 30000 }); if (my !== seq) return; plan = d; }
+  try { const d = await api(q, { timeout: 30000, onUpdate: f => { if (my === seq) { plan = f; drawPlan(false); } } }); if (my !== seq) return; plan = d; }
   catch (e) { if (my !== seq) return; plan = null; kit.setRoute([]); $("#routebox").innerHTML = `<div class="km">–</div><div class="notice warn">${esc(e.message)}</div>`; render(); return; }
   if (plan.selected_id) sel = centers.find(c => c.id === plan.selected_id) || sel;
   drawPlan(fit);
@@ -118,7 +118,7 @@ function setYou(fit) { const l = LNG.loc(); kit.setYou(l.lat, l.lon); if (fit &&
 LNG.on("location", () => setYou(true));
 
 (async () => {
-  try { centers = await api("/api/centers"); } catch (e) { $("#detail").innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
+  try { centers = await api("/api/centers", { onUpdate: () => refresh().catch(() => {}) }); } catch (e) { $("#detail").innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
   sel = centers.find(c => c.status === "open") || centers[0] || null;
   render(); setYou(true);
   setInterval(() => refresh().catch(() => {}), 5000);

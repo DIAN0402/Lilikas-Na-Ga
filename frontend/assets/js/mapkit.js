@@ -22,7 +22,7 @@ function faultDots(d, map, opts) {
 function base(map) {
   // OpenStreetMap standard tiles: no API key, works on localhost.
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
+    maxZoom: 19, crossOrigin: true,          // CORS, so sw.js can keep the tiles for the next visit
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
 }

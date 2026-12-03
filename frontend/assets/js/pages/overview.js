@@ -158,8 +158,10 @@ async function fetchWeatherDirect(lat, lon) {
   }));
   return { rain: { class: cls, label }, temp_now: data.current && data.current.temperature_2m != null ? Math.round(data.current.temperature_2m) : null, daily };
 }
+let lastW = null;
 async function loadWeather(lat, lon) {
-  try { return await api(`/api/weather?lat=${lat}&lon=${lon}`, { timeout: 20000 }); }
+  const redraw = w => { lastW = w; if (lastD) renderRain(lastD, w); };
+  try { return (lastW = await api(`/api/weather?lat=${lat}&lon=${lon}`, { timeout: 20000, onUpdate: redraw })); }
   catch { try { return await fetchWeatherDirect(lat, lon); } catch { return null; } }
 }
 
@@ -169,18 +171,22 @@ async function load() {
   $("#greet-sub").textContent = `Here's your risk snapshot for ${l.label}, and the next steps you can take.`;
   const weatherJob = loadWeather(l.lat, l.lon);   // in parallel; falls back to direct Open-Meteo if backend is unavailable
   let d;
-  try { d = await api(`/api/overview?lat=${l.lat}&lon=${l.lon}`, { timeout: 30000 }); }
+  try { d = await api(`/api/overview?lat=${l.lat}&lon=${l.lon}`, { timeout: 30000, onUpdate: fresh => { if (my === seq) show(fresh, l, my, null); } }); }
   catch (e) {
     if (my !== seq) return;
     $("#risk").innerHTML = `<h2><span class="ib">${icon("wifiOff")}</span>Can't load your snapshot</h2><p>${esc(e.message)}</p><div class="acts"><button class="btn primary" id="retry">Try again</button><a class="btn dark" href="preparedness.html">Preparedness checklist</a></div>`;
     $("#retry").onclick = load; return;
   }
   if (my !== seq) return;
+  show(d, l, my, weatherJob);
+}
+function show(d, l, my, weatherJob) {
   if (d.location.barangay && l.source !== "manual") {
     $("#greet-sub").textContent = `Here's your risk snapshot for ${d.location.label}, and the next steps you can take.`;
   }
   lastD = d; rainAt = Date.now(); renderRisk(d); renderRain(d); renderWhy(d); renderMap(d);
-  weatherJob.then(w => { if (my === seq && w) renderRain(d, w); });
+  if (weatherJob) weatherJob.then(w => { if (my === seq && w) renderRain(d, w); });
+  else if (lastW) renderRain(d, lastW);
   if (d.center) $("#pick-center").textContent = `Best match now: ${d.center.name}, about ${Math.round(d.center.minutes)} min walk. Check before travelling.`;
   if (d.alert) { $("#official-text").textContent = `${d.alert.level_label || "Advisory"}: ${d.alert.title} (${d.alert.source})`; $("#official").href = "alerts.html#" + encodeURIComponent(d.alert.id); }
   if (window.LilikasAssist) LilikasAssist.setLocation(l.lat, l.lon, l.source !== "default");

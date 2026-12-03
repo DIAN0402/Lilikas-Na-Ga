@@ -17,14 +17,14 @@ if (qsApi && /^https?:\/\//.test(qsApi)) store.set("api", qsApi.replace(/\/$/, "
 const API_BASE = (store.get("api", null) || CFG.API_BASE || "").replace(/\/$/, "");
 
 // ---------------------------------------------------------------- API
-// Saved answers (cache). The last good answer of these read-only calls is kept on the device:
-//   * recent enough (alerts 1 min, everything else 5 min): it is shown AT ONCE, with no waiting, and a fresh copy is
-//     fetched quietly in the background for next time (pages that refresh every minute pick it up then)
-//   * older, or no internet: the network is tried first; if it fails or takes over 8 s the saved answer is shown
-//     instead of an error, with a note "Showing information saved at 14:05"
-// Anything sent to the server (a report, a setting) clears the saved answers, so the next look is fresh.
+// Saved answers (cache). The last good answer of these read-only calls is kept on the device (up to 3 days):
+//   * whenever a saved answer exists it is shown AT ONCE, with no waiting, and a fresh copy is fetched quietly in the
+//     background. When the fresh copy differs, the page's onUpdate(data) callback redraws with it (pages that pass
+//     one: Overview, weather, Hazard map, Alerts); pages without one pick it up on their next refresh.
+//   * nothing saved yet: the network is used; if it fails or is slow the error is shown as before.
+//   * if the background refresh fails, the saved answer stays and a note says "Showing information saved at 14:05"
 // Nothing personal is kept here (account, report and preference calls are never saved).
-const SAVE_GET = /^\/api\/(overview|weather|feed|centers|assist\/context|assist\/guides|alert-delivery\/status)\b/;
+const SAVE_GET = /^\/api\/(overview|weather|feed|centers|route|assist\/context|assist\/guides|alert-delivery\/status)\b/;
 const savedKey = path => "saved:" + path.replace(/([?&])(lat|lon)=(-?\d+\.\d{2})\d*/g, "$1$2=$3");   // ~1 km: nearby spots share a copy
 function saveAnswer(path, data) {
   if (!SAVE_GET.test(path) || !data || typeof data !== "object") return;
@@ -36,8 +36,8 @@ function savedAnswer(path) {
   if (!s || Date.now() - s.at > 3 * 86400000) return null;     // older than 3 days is too old to show
   return Array.isArray(s.data) ? Object.assign(s.data.slice(), { _saved: s.at }) : { ...s.data, _saved: s.at };
 }
-const freshFor = path => /^\/api\/feed\b/.test(path) ? 60000 : 300000;
-const refreshing = new Set();
+const freshFor = path => /^\/api\/feed\b/.test(path) ? 60000 : 300000;   // younger than this: no "saved at" note
+const refreshing = new Map();
 function clearSaved() {
   try { Object.keys(localStorage).filter(k => k.startsWith("lilikas.saved:")).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
 }
@@ -46,23 +46,31 @@ async function api(path, opts = {}) {
   const { method = "GET", admin, fresh } = opts;
   if (method === "GET" && !admin && !fresh) {
     const hit = savedAnswer(path);
-    if (hit && Date.now() - hit._saved < freshFor(path)) {
-      if (!refreshing.has(path)) {                       // quietly get a newer copy for next time
-        refreshing.add(path);
-        api(path, { ...opts, fresh: true }).catch(() => {}).finally(() => refreshing.delete(path));
+    if (hit) {
+      const old = Date.now() - hit._saved >= freshFor(path), before = JSON.stringify({ ...hit, _saved: undefined });
+      if (!refreshing.has(path)) {                       // quietly get a newer copy, then let the page redraw
+        const job = apiNetwork(path, { ...opts, fresh: true, timeout: Math.max(opts.timeout || 20000, 30000) })
+          .then(data => {
+            if (opts.onUpdate && JSON.stringify({ ...data, _saved: undefined }) !== before) {
+              try { opts.onUpdate(data); } catch (e) { console.warn(e); }
+            }
+          })
+          .catch(() => { if (old) emit("saved", { path, at: hit._saved }); })
+          .finally(() => refreshing.delete(path));
+        refreshing.set(path, job);
       }
       return hit;
     }
   }
   return apiNetwork(path, opts);
 }
-async function apiNetwork(path, { method = "GET", body, timeout = 20000, admin } = {}) {
+async function apiNetwork(path, { method = "GET", body, timeout = 20000, admin, fresh } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const s = session();
   if (s) headers.Authorization = "Bearer " + s.token;
   if (admin) headers["X-Admin-Key"] = admin;
-  const saved = method === "GET" && !admin ? savedAnswer(path) : null;
+  const saved = method === "GET" && !admin && !fresh ? savedAnswer(path) : null;   // background refreshes wait the full time
   // with a saved copy ready, wait at most 8 s for the network before showing it
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), saved ? Math.min(timeout, 8000) : timeout);
   let res;
@@ -79,7 +87,6 @@ async function apiNetwork(path, { method = "GET", body, timeout = 20000, admin }
     throw new ApiError((data && data.error) || "Something went wrong. Please try again.", res.status, data);
   }
   if (method === "GET" && !admin) saveAnswer(path, data);
-  else if (method !== "GET") clearSaved();
   return data;
 }
 const apiUrl = p => API_BASE + p;
