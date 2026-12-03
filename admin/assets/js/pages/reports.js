@@ -67,6 +67,9 @@ function detail(r) {
       ${r.translation ? `<span class="serif muted" style="font-size:13px">${esc(r.translation)}</span>` : ""}</div>` : ""}
     <div class="map small" id="rmap"></div>
     <a class="link" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lon}#map=17/${r.lat}/${r.lon}">${icon("ext")}Open in OpenStreetMap</a>
+    <label class="field"><span>Note for the team <b class="req">Required</b></span>
+      <textarea id="note" rows="2" required aria-required="true" placeholder="What was checked, done or needed (needed before changing the status)"></textarea>
+      <small class="err" id="note-err" hidden>Write a note first. Every status change needs a note.</small></label>
     <div class="row2">
       <button class="btn primary" data-s="${r.status === "new" ? "verified" : r.status === "verified" || r.status === "seen" ? "responding" : "resolved"}" ${open ? "" : "hidden"}>
         ${icon("check")}${r.status === "new" ? "Verify report" : r.status === "responding" ? "Mark resolved" : "Mark responding"}</button>
@@ -77,16 +80,23 @@ function detail(r) {
       <div style="display:flex;gap:8px"><input class="input" id="assign" list="teams" value="${esc(r.assigned_to || "")}" placeholder="Rescue team 2 or a staff name">
       <button class="btn" id="assign-save">Save</button></div></label>
     <datalist id="teams">${["Rescue team 1", "Rescue team 2", "Barangay tanod", "City DRRMO", ...staffNames].map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-    <label class="field"><span>Add a note for the team</span><textarea id="note" rows="2" placeholder="What was done or what is needed"></textarea></label>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <button class="btn sm" id="note-save">${icon("plus")}Add note</button>
+      <button class="btn sm" id="note-save">${icon("plus")}Add note only</button>
       ${open ? `<button class="link" data-s="false_alarm">${icon("x")}Mark as false alarm</button>` : ""}</div>
     ${(r.notes || []).length ? `<div><p class="sub-title">Notes</p><ul class="hist">${r.notes.map(n => `<li><span>${esc(A.fmtTime(n.at, true))}</span><b>${esc(n.by)}:</b> ${esc(n.text)}</li>`).join("")}</ul></div>` : ""}
     ${(r.history || []).length ? `<div><p class="sub-title">History</p><ul class="hist">${r.history.slice().reverse().map(h => `<li><span>${esc(A.fmtTime(h.at, true))}</span>${esc(h.by)} · ${esc(h.what)}</li>`).join("")}</ul></div>` : ""}
     <span class="muted" style="font-size:12px">Report ${esc(r.id)}</span>`;
-  $$("[data-s]", el).forEach(b => b.onclick = () => change(r.id, { status: b.dataset.s }));
+  // a note is required: status buttons and "Add note only" do nothing until the note box has text
+  const noteText = () => {
+    const t = $("#note").value.trim();
+    $("#note-err").hidden = !!t; $("#note").classList.toggle("invalid", !t);
+    if (!t) $("#note").focus();
+    return t;
+  };
+  $("#note").oninput = () => { if ($("#note").value.trim()) { $("#note-err").hidden = true; $("#note").classList.remove("invalid"); } };
+  $$("[data-s]", el).forEach(b => b.onclick = () => { const t = noteText(); if (t) change(r.id, { status: b.dataset.s, note: t }); });
   $("#assign-save").onclick = () => change(r.id, { assigned_to: $("#assign").value.trim() });
-  $("#note-save").onclick = () => { const t = $("#note").value.trim(); if (t) change(r.id, { note: t }); };
+  $("#note-save").onclick = () => { const t = noteText(); if (t) change(r.id, { note: t }); };
   drawMap(r);
 }
 
@@ -103,7 +113,7 @@ async function change(id, body) {
   try {
     const row = await A.api("/api/admin/reports/" + encodeURIComponent(id), { method: "POST", body });
     state.rows = state.rows.map(r => r.id === id ? row : r);
-    A.toast(body.note ? "Note added" : body.assigned_to !== undefined ? "Saved" : "Report updated");
+    A.toast(body.status ? "Report updated, note saved" : body.note ? "Note added" : body.assigned_to !== undefined ? "Saved" : "Report updated");
     render();
   } catch (e) { A.toast(e.message); }
 }

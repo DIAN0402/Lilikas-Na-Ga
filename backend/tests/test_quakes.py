@@ -75,7 +75,7 @@ def test_loading_drops_stored_quakes_that_no_longer_match():
     alerts._load()
     assert {a["id"] for a in alerts.ALERTS} == {"near1", "local1"}
 
-def test_fetch_quakes_uses_singular_recent_endpoint(monkeypatch):
+def test_fetch_quakes_uses_recent_endpoint(monkeypatch):
     called = []
 
     class Resp:
@@ -89,4 +89,4 @@ def test_fetch_quakes_uses_singular_recent_endpoint(monkeypatch):
 
     monkeypatch.setattr(alerts.urllib.request, "urlopen", fake_urlopen)
     assert alerts.fetch_quakes() == []
-    assert called == [f"{alerts.QUAKE_URL}/earthquake/recent/{alerts.FETCH_COUNT}"]
+    assert called == [f"{alerts.QUAKE_URL}/earthquakes/recent/{alerts.FETCH_COUNT}"]

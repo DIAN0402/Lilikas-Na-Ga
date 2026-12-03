@@ -144,8 +144,12 @@ async function publish() {
   if (body.evac_order && !A.confirmTwice(btn, "Click again: publish evacuation order")) return;
   btn.disabled = true; msg.className = "msg"; msg.textContent = "Publishing…";
   try {
-    await A.api("/api/admin/alerts", { method: "POST", body });
-    A.toast("Published. Residents can see it now.");
+    const made = await A.api("/api/admin/alerts", { method: "POST", body });
+    // SMS/email go out during the publish itself; say what happened
+    const d = made.delivery || {};
+    A.toast(d.error ? "Published. " + d.error
+      : d.sent || d.failed ? `Published. SMS/email sent to ${d.sent}${d.failed ? `, ${d.failed} failed` : ""}.`
+      : "Published. Residents can see it now.", 7000);
     Object.assign(f, { barangays: [], steps: [{ title: "", text: "" }] }); composer(); tab = "live"; load();
     return;
   } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }

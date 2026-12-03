@@ -138,3 +138,46 @@ def test_delivery_history_lists_attempts(client, monkeypatch):
     )
     rows = client.get("/api/me/alert-deliveries", headers=h).get_json()["deliveries"]
     assert rows and rows[0]["alert_title"] == "Local advisory" and rows[0]["status"] == "sent"
+
+
+def test_publishing_an_evacuation_order_sends_right_away(client, admin, monkeypatch):
+    """No background loop needed (Vercel): the SMS goes out during the staff "publish" request itself."""
+    sent = []
+    monkeypatch.setattr(delivery, "channel_configured", lambda channel: True)
+    monkeypatch.setattr(delivery, "send_sms", lambda to, body: sent.append((to, body)))
+    h = _signup(client)
+    assert _add(client, h, name="Maria", contact="0917 123 4567", consent=True).status_code == 201
+    r = client.post("/api/admin/alerts", headers=admin, json={
+        "kind": "local", "title": "Evacuate now: Brgy. Wawa", "summary": "Go to the nearest center.",
+        "level": "high", "evac_order": True, "hours": 6})
+    assert r.status_code == 201
+    assert r.get_json()["delivery"]["sent"] == 1 and len(sent) == 1
+    # publishing another alert does not send the first one again
+    client.post("/api/admin/alerts", headers=admin, json={"kind": "rain_flood", "title": "Rain update", "source": "PAGASA", "hours": 6})
+    assert len(sent) == 1
+
+
+def test_serverless_copies_see_each_others_alerts(client, admin, monkeypatch):
+    """On Vercel each copy of the app re-reads the alert list from the database."""
+    import alerts
+    monkeypatch.setattr(alerts, "SERVERLESS", True)
+    monkeypatch.setattr(alerts, "refresh_storms", lambda: 0)
+    monkeypatch.setattr(alerts, "refresh_quakes", lambda: 0)
+    client.post("/api/admin/alerts", headers=admin, json={"kind": "local", "title": "Saved by another copy", "hours": 6})
+    with alerts.LOCK:
+        alerts.ALERTS.clear()                      # this copy forgot it (as a different Vercel copy would)
+    alerts._synced["at"] = 0
+    titles = [a["title"] for a in client.get("/api/feed").get_json()["alerts"]]
+    assert "Saved by another copy" in titles
+
+
+def test_serverless_copies_see_each_others_center_changes(client, admin, monkeypatch):
+    import centers
+    monkeypatch.setattr(centers, "SERVERLESS", True)
+    cid = client.get("/api/centers").get_json()[0]["id"]
+    assert client.post(f"/api/centers/{cid}", headers=admin, json={"status": "closed"}).status_code == 200
+    with centers.LOCK:
+        centers.LIVE[cid]["status"] = "open"       # a different copy still remembers the old status
+    centers._synced["at"] = 0
+    status = {c["id"]: c["status"] for c in client.get("/api/centers").get_json()}[cid]
+    assert status == "closed"

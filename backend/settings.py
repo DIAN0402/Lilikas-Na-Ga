@@ -71,3 +71,9 @@ def use_certifi():
     except ImportError:
         return
     os.environ["SSL_CERT_FILE"] = certifi.where()
+
+
+# Serverless hosting (Vercel sets VERCEL=1): the app runs as many short-lived copies with no background threads, so
+# alerts and centers are re-read from the database on each request and storm checks run during requests.
+# SERVERLESS=1 in .env forces the same behaviour elsewhere.
+SERVERLESS = bool(os.environ.get("VERCEL")) or os.environ.get("SERVERLESS", "").strip().lower() in ("1", "true", "on", "yes")

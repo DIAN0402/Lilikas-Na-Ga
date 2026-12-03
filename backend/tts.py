@@ -41,7 +41,7 @@ def _clean(text):
     return re.sub(r"\s+", " ", str(text or "")).strip()[:MAX_CHARS]
 
 
-def _too_many(ip, limit=30, window=600):
+def _too_many(ip, limit=120, window=600):   # counts pieces: one long answer is 2-4 pieces
     now = time.time()
     with _lock:
         recent = [t for t in _rate.get(ip, []) if now - t < window]

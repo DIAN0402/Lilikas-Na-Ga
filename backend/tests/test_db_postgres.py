@@ -111,7 +111,7 @@ def test_full_app_flow_on_the_postgres_path(neon, client, admin):
     assert client.post("/api/assist/report", json=body).status_code == 201
     assert client.post("/api/assist/report", json=body).get_json()["duplicate"] is True
     rid = client.get("/api/admin/reports", headers=admin).get_json()["reports"][0]["id"]
-    assert client.post(f"/api/admin/reports/{rid}", headers=admin, json={"status": "resolved"}).status_code == 200
+    assert client.post(f"/api/admin/reports/{rid}", headers=admin, json={"status": "resolved", "note": "Checked by staff"}).status_code == 200
     a = client.post("/api/admin/alerts", headers=admin, json={"kind": "local", "title": "Road closed"})
     assert a.status_code == 201
     # one connection reused (no reconnect per query), created without prepared statements (needed for Neon's pooler)

@@ -24,7 +24,7 @@ const S = {
   open: false, view: "home", ctx: null, ctxState: "idle", wake: false, lang: "fil-PH",   // Filipino recogniser: also understands English and Taglish; falls back to en-PH where missing
   contacts: store.get("contacts", []), interim: "", draft: null, left: 5, paused: false, editing: null, err: null,
   sent: null, openCard: null, msg: null, queue: store.get("outbox", []),
-  chat: [], chatBusy: false, speak: store.get("speak", false), micMode: "report",
+  chat: [], chatBusy: false, micMode: "report",
 };
 const here = () => { const l = LNG.loc(); return { lat: l.lat, lon: l.lon, label: l.label }; };
 
@@ -107,6 +107,10 @@ button.la-chip:hover{background:#ffffff22}
 .la-chat{display:flex;flex-direction:column;gap:10px;padding-bottom:8px}
 .la-b{max-width:88%;border-radius:14px;padding:10px 12px;font-size:13.5px;line-height:1.5;white-space:pre-wrap}
 .la-b.me{align-self:flex-end;background:var(--red);color:#fff;border-bottom-right-radius:4px}
+.la-brow{display:flex;align-items:flex-end;gap:8px;align-self:flex-start;max-width:100%}.la-brow .la-b{max-width:calc(100% - 54px)}
+.la-say{width:46px;height:46px;border-radius:50%;border:0;flex:none;display:grid;place-items:center;background:#fff;color:var(--red);box-shadow:0 3px 10px #0006;cursor:pointer;transition:transform .15s}
+.la-say:hover{transform:scale(1.06)}.la-say:focus-visible{outline:3px solid var(--coral-l);outline-offset:2px}.la-say .ic{width:22px;height:22px}
+.la-say.playing{background:var(--red);color:#fff;animation:la-p 1.2s infinite}.la-say.paused{background:var(--coral-l);color:#fff}.la-say.loading{background:#ffffff26}
 .la-b.bot{align-self:flex-start;background:#ffffff12;border:1px solid #ffffff1f;color:#fff;border-bottom-left-radius:4px}
 .la-b.bot .src{display:block;margin-top:6px;font-size:10.5px;color:var(--mute);font-family:var(--serif);white-space:normal}
 .la-bx{align-self:stretch}.la-bx .la-guide{margin-bottom:6px}
@@ -521,7 +525,7 @@ const SUGGEST = ["Ano ang panahon dito ngayon?", "Ano ang dapat kong ihanda para
 function bubble(m, i) {
   if (m.role === "user") return `<div class="la-b me">${esc(m.content)}</div>`;
   const src = m.weather ? "Weather is Open-Meteo model data, not an official PAGASA forecast." : m.web ? "Checked on the web. For safety decisions, follow local officials." : "For safety decisions, follow local officials.";
-  return `<div class="la-b bot">${esc(m.content)}<span class="src">${src}</span></div>
+  return `<div class="la-brow"><div class="la-b bot">${esc(m.content)}<span class="src">${src}</span></div>${sayBtn(m)}</div>
     <div class="la-bx">${(m.guides || []).map((g, j) => guideCard(g, j, S.openCard === g.id)).join("")}
       ${m.suggest_report ? `<button class="la-btn white block" data-act="chatreport" data-i="${i}">${icon("send")} Send this as a report</button>` : ""}
       ${m.emergency ? call911(true) : ""}</div>`;
@@ -531,7 +535,7 @@ function renderChat() {
   const err = S.chatErr; S.chatErr = null;
   body().innerHTML = `${head("close", "home")}
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="la-tag">Ask Lilikas</span>
-      <label class="la-fine" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="la-speak" ${S.speak ? "checked" : ""}> Read answers aloud</label></div>
+      <span class="la-fine" style="margin:0;display:flex;gap:6px;align-items:center">${icon("volume")} Tap the speaker to hear an answer</span></div>
     <div class="la-chat" id="la-chat">
       ${S.chat.length ? S.chat.map(bubble).join("") : `<div class="la-b bot">Kumusta! Ako si Lilikas, your AI assistant. Ask me anything: the weather anywhere, how to prepare, what to do in a flood or quake, or where to go. If someone is in danger, call 911 first.</div>
         <div class="la-sugg">${SUGGEST.map(q => `<button class="la-chip" data-act="ask" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`}
@@ -546,6 +550,7 @@ function renderChat() {
   if (!S.chatBusy) setTimeout(() => { const i = $("#la-cq"); if (i && document.activeElement !== i && !SR_LISTENING()) i.focus(); }, 40);
 }
 const SR_LISTENING = () => !!capRec;
+let msgSeq = 0;
 async function sendChat(text, byVoice) {
   text = String(text || "").trim(); if (!text || S.chatBusy) return;
   if (!S.open) open();
@@ -555,21 +560,24 @@ async function sendChat(text, byVoice) {
   try {
     const d = await api("/api/assist/chat", { method: "POST", timeout: 45000,
       body: { lat: p.lat, lon: p.lon, messages: S.chat.map(m => ({ role: m.role, content: m.content })) } });
-    S.chat.push({ role: "assistant", content: d.reply, guides: d.guides || [], emergency: d.emergency, suggest_report: d.suggest_report, weather: !!d.weather, web: !!d.web, from: text });
-    if (byVoice || S.speak) speak(d.reply, byVoice);
+    const id = ++msgSeq;
+    S.chat.push({ id, role: "assistant", content: d.reply, language: d.language, guides: d.guides || [], emergency: d.emergency, suggest_report: d.suggest_report, weather: !!d.weather, web: !!d.web, from: text });
+    if (byVoice) speak(d.reply, { id, lang: d.language });
   } catch (e) {
     const g = offlineGuides(/baha|flood|tubig/i.test(text) ? "flood" : "other");
-    S.chat.push({ role: "assistant", content: (e.status === 0 ? "I can't connect right now. " : e.message + " ") + (g.length ? "These saved guides may help:" : ""),
+    S.chat.push({ id: ++msgSeq, role: "assistant", content: (e.status === 0 ? "I can't connect right now. " : e.message + " ") + (g.length ? "These saved guides may help:" : ""),
       guides: g, emergency: /trap|naipit|nalulunod|drown|saklolo|help me|sugatan|injured|sunog|fire/i.test(text), from: text });
   }
   S.chat = S.chat.slice(-30);
   S.chatBusy = false; if (S.view === "chat" || S.view === "listening") renderChat();
 }
 // ---- reading answers aloud
-// Browsers have no Filipino voice on most computers, and an English voice reads Filipino badly. An Indonesian voice
-// pronounces Filipino words much more naturally (same vowels, similar spelling), so it is the fallback for Filipino.
-// The text is cleaned first (no bullets, symbols spelled out) and read sentence by sentence, because Chrome cuts off
-// long utterances. "Hey Lilikas" listening pauses while Lilikas talks, so it does not hear itself.
+// Every Lilikas answer has a round speaker button: tap it to read the answer aloud, tap again to pause, tap again to
+// continue. Answers to spoken questions are still read aloud by themselves. Filipino and Taglish answers use the real
+// Tagalog voice made on the server (ElevenLabs) when it has a key; English answers, and any fallback, use the browser's
+// own voice. Server audio is kept on this device (memory + Cache Storage), so replaying an answer, or hearing the same
+// answer again later, starts at once and does not download again on a slow connection.
+// "Hey Lilikas" listening pauses while Lilikas talks, so it does not hear itself.
 const NOVELTY = /bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|albert|fred|junior|ralph|kathy|grandma|grandpa|rocko|sandy|shelley|eddy|flo|reed/i;
 let voices = [];
 const loadVoices = () => { try { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; } catch { voices = []; } };
@@ -582,26 +590,33 @@ function pickVoice(fil) {
   if (fil) return best(by(/^(fil|tl)/i)) || best(by(/^id/i)) || best(by(/^ms/i)) || best(by(/^en-PH/i)) || best(by(/^en/i));
   return best(by(/^en-PH/i)) || ok.find(v => v.name === "Google US English") || best(by(/^en-US/i)) || best(by(/^en/i));
 }
-function speechText(t) {
+function speechText(t, fil) {
   return String(t)
     .replace(/https?:\/\/\S+/g, "")
     .replace(/\(?\b(?:www\.)?[a-z0-9-]+\.(?:gov|dost|com|org|ph)(?:\.[a-z]{2})?\b\)?/gi, "")
     .replace(/[*_`#>]+/g, "")
     .replace(/^\s*[-•·]\s*/gm, "")
-    .replace(/(\d)\s*°\s*C\b/g, "$1 degrees")
-    .replace(/(\d)\s*%/g, "$1 percent")
+    .replace(/^\s*\d+[.)]\s+/gm, "")
+    .replace(/(\d)\s*°\s*C\b/g, fil ? "$1 digri" : "$1 degrees")
+    .replace(/(\d)\s*%/g, fil ? "$1 porsiyento" : "$1 percent")
     .replace(/(\d)\s*km\/h\b/gi, "$1 kilometers per hour")
     .replace(/(\d)\s*mm\b/g, "$1 millimeters")
     .replace(/(\d)\s*km\b/g, "$1 kilometers")
     .replace(/\b911\b/g, "9 1 1")
-    .replace(/\bPAGASA\b/g, "Pag-asa").replace(/\bPHIVOLCS\b/g, "Fivolks").replace(/\bDRRMO\b/g, "D R R M O")
-    .replace(/[‑–—]/g, " ").replace(/\//g, " o ")
+    .replace(/\bPAGASA\b/g, "Pag-asa").replace(/\bPHIVOLCS\b/g, "Fivolks").replace(/\bC?DRRMO\b/g, m => m.split("").join(" "))
+    .replace(/[‑–—]/g, " ").replace(/\//g, fil ? " o " : " or ")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
     .replace(/\bBrgy\.\s*/g, "Barangay ").replace(/\bSt\.\s/g, "Saint ").replace(/\bDr\.\s/g, "Doctor ")
     .replace(/([:;,])\s*\n+/g, "$1 ").replace(/\n+/g, ". ").replace(/\s+/g, " ").replace(/([.!?:])\s*\./g, "$1").trim();
 }
-// Filipino answers: a real Tagalog voice made on the server (ElevenLabs) when it has a key; otherwise the browser voice
-let audioEl = null, serverVoiceOffUntil = 0;
+// The chat server says which language it answered in (fil, mixed or en); older answers are guessed from their words.
+function isFil(text, lang) {
+  if (lang === "fil" || lang === "mixed") return true;
+  if (lang === "en") return false;
+  const filN = (String(text).match(/\b(ang|ng|mga|sa|na|po|ka|mo|ko|kung|para|dito|ito|hindi|lang|ay|at|kapag|ngayon|nasa|kayo|tayo)\b/gi) || []).length;
+  const enN = (String(text).match(/\b(the|and|is|are|you|your|to|of|in|it|with|for)\b/gi) || []).length;
+  return filN >= 3 || (filN >= 2 && filN * 2 >= enN);
+}
 // Long answers are split at sentence ends into pieces the server can voice (max ~600 letters each); the next piece is
 // fetched while the current one plays, so there is no gap and nothing is cut off.
 function voiceChunks(clean, max = 600) {
@@ -613,68 +628,159 @@ function voiceChunks(clean, max = 600) {
   });
   return out.map(x => x.trim()).filter(Boolean);
 }
-let speakRun = 0;
+
+// -- the audio cache (memory first, then the browser's Cache Storage, which survives a reload)
+const VOICE_CACHE = "lilikas-voice-v1", voiceMem = new Map();
+const textKey = s => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "-" + s.length.toString(36); };
+function voiceKeep(text, blob) { voiceMem.set(text, blob); while (voiceMem.size > 40) voiceMem.delete(voiceMem.keys().next().value); }
+let serverVoiceOffUntil = 0, voiceWarned = false;
 async function fetchVoice(text) {
-  const res = await fetch(LNG.apiUrl("/api/assist/speak"), { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, lang: "fil" }) });
-  if (!res.ok) { serverVoiceOffUntil = Date.now() + (res.status === 503 ? 300000 : 60000); throw new Error("voice " + res.status); }
-  return URL.createObjectURL(await res.blob());
+  if (voiceMem.has(text)) return voiceMem.get(text);
+  const key = location.origin + "/__lilikas-voice/" + textKey(text);
+  let cache = null;
+  try {
+    cache = await caches.open(VOICE_CACHE);
+    const hit = await cache.match(key);
+    if (hit) { const b = await hit.blob(); voiceKeep(text, b); return b; }
+  } catch { cache = null; }          // no Cache Storage (private mode, plain http on a phone): memory only
+  let res;
+  try {
+    res = await fetch(LNG.apiUrl("/api/assist/speak"), { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, lang: "fil" }) });
+  } catch { const e = new Error("no connection to the server"); e.status = 0; throw e; }
+  if (!res.ok) {
+    let why = ""; try { why = (await res.json()).error || ""; } catch { /* not JSON */ }
+    serverVoiceOffUntil = Date.now() + (res.status === 503 ? 300000 : res.status === 429 ? 30000 : 60000);
+    const e = new Error(why || "voice error " + res.status); e.status = res.status; throw e;
+  }
+  const blob = await res.blob();
+  voiceKeep(text, blob);
+  if (cache) {
+    cache.put(key, new Response(blob, { headers: { "Content-Type": blob.type || "audio/mpeg" } }))
+      .then(() => cache.keys()).then(k => k.length > 120 && Promise.all(k.slice(0, k.length - 120).map(r => cache.delete(r)))).catch(() => {});
+  }
+  return blob;
 }
-async function speakServer(clean, wasWake) {
-  if (Date.now() < serverVoiceOffUntil) return false;
-  const run = ++speakRun, parts = voiceChunks(clean);
-  const done = () => { if (run === speakRun && wasWake && S.wake) setTimeout(startWake, 400); };
-  let next;
-  try { next = fetchVoice(parts[0]); await next; } catch { return false; }
-  stopSpeaking(); speakRun = run;
+// Say why the Tagalog voice is not used, once per visit, instead of silently switching to a worse-sounding voice.
+function voiceProblem(e) {
+  console.warn("Lilikas voice:", e && e.message);
+  if (voiceWarned) return; voiceWarned = true;
+  const why = String((e && e.message) || "unknown error").replace(/\.?\s*The browser voice is used instead\.?$/i, "").replace(/\.$/, "");
+  LNG.toast(`Tagalog voice is not available right now (${why}). Using this device's voice instead.`, 7000);
+}
+
+// -- one reusable audio element. Phones (iPhone Safari especially) only let a page play sound after a tap, and only on
+// an element that was started during a tap, so the first tap anywhere in the panel "unlocks" it with a moment of silence.
+let audioEl = null, audioUnlocked = false;
+function silentWav() {
+  const n = 400, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+}
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  try { audioEl = audioEl || new Audio(); audioEl.src = silentWav(); audioEl.play().catch(() => { audioUnlocked = false; }); } catch { audioUnlocked = false; }
+  try { if (window.speechSynthesis && !speechSynthesis.speaking) speechSynthesis.speak(new SpeechSynthesisUtterance(" ")); } catch { /* optional */ }
+}
+
+// -- the player: one answer at a time. state: idle | loading | playing | paused
+const SAY = { id: null, state: "idle", run: 0, seg: 0, audio: false, resolve: null, parts: [], part: 0, next: null, wakeHeld: false };
+function sayBtn(m) {
+  const st = m.id != null && m.id === SAY.id ? SAY.state : "idle";
+  const label = st === "playing" ? "Pause reading" : st === "paused" ? "Continue reading" : st === "loading" ? "Stop" : "Read this answer aloud";
+  return `<button type="button" class="la-say ${st}" data-act="say" data-id="${m.id}" aria-label="${label}" title="${label}" aria-pressed="${st === "playing"}">${
+    st === "loading" ? '<span class="la-spin"></span>' : icon(st === "playing" ? "pause" : "volume")}</button>`;
+}
+function paintSay() {
+  root.querySelectorAll('[data-act="say"]').forEach(b => { const m = S.chat.find(x => String(x.id) === b.dataset.id); if (m) b.outerHTML = sayBtn(m); });
+}
+function sayState(id, state) { SAY.id = state === "idle" ? null : id; SAY.state = state; paintSay(); }
+function toggleSay(id) {
+  const m = S.chat.find(x => String(x.id) === String(id)); if (!m) return;
+  if (SAY.id === m.id && SAY.state === "playing") {                        // pause
+    SAY.seg++; sayState(m.id, "paused");
+    if (SAY.audio) { try { audioEl.pause(); } catch { /* ignore */ } } else { try { speechSynthesis.cancel(); } catch { /* ignore */ } }
+    return;
+  }
+  if (SAY.id === m.id && SAY.state === "paused") {                         // continue where it stopped
+    sayState(m.id, "playing");
+    if (SAY.audio) { if (audioEl.src) audioEl.play().catch(() => {}); } else if (SAY.next) SAY.next(++SAY.seg);
+    return;
+  }
+  if (SAY.id === m.id && SAY.state === "loading") return stopSpeaking();
+  speak(m.content, { id: m.id, lang: m.language });
+}
+function speak(text, opts = {}) {
+  const held = SAY.wakeHeld; SAY.wakeHeld = false;
+  stopSpeaking();
+  const fil = isFil(text, opts.lang), clean = speechText(text, fil); if (!clean) return;
+  const id = opts.id ?? null, run = SAY.run;
+  const wasWake = held || !!(S.wake && wakeRec); if (wasWake) { stopWake(); SAY.wakeHeld = true; }
+  const finish = () => {
+    if (run !== SAY.run) return;
+    SAY.audio = false; SAY.next = null; sayState(id, "idle");
+    if (SAY.wakeHeld) { SAY.wakeHeld = false; if (S.wake) setTimeout(startWake, 400); }
+  };
+  sayState(id, "loading");
+  const browser = () => { if (run === SAY.run) speakBrowser(clean, fil, run, id, finish); };
+  if (fil && Date.now() >= serverVoiceOffUntil) speakServer(clean, run, id, finish).then(ok => { if (!ok) browser(); });
+  else browser();
+}
+async function speakServer(clean, run, id, finish) {
+  const parts = voiceChunks(clean);
+  let next = fetchVoice(parts[0]);
+  try { await next; } catch (e) { voiceProblem(e); return false; }
   for (let i = 0; i < parts.length; i++) {
-    let url;
-    try { url = await next; } catch { break; }
-    if (run !== speakRun) { URL.revokeObjectURL(url); return true; }
+    let blob;
+    try { blob = await next; } catch (e) { voiceProblem(e); break; }
+    if (run !== SAY.run) return true;
     next = i + 1 < parts.length ? fetchVoice(parts[i + 1]) : null;
     if (next) next.catch(() => {});
+    const url = URL.createObjectURL(blob);
+    audioEl = audioEl || new Audio();
+    SAY.audio = true;
     const ok = await new Promise(resolve => {
-      audioEl = new Audio(url);
+      SAY.resolve = resolve;
       audioEl.onended = () => resolve(true); audioEl.onerror = () => resolve(false);
-      audioEl.play().catch(() => resolve(false));
+      audioEl.src = url;
+      if (SAY.state !== "paused") audioEl.play().then(() => { if (run === SAY.run && SAY.state === "loading") sayState(id, "playing"); }).catch(() => resolve(false));
     });
-    URL.revokeObjectURL(url); audioEl = null;
-    if (!ok || run !== speakRun) break;
+    SAY.resolve = null; URL.revokeObjectURL(url);
+    if (!ok && i === 0 && run === SAY.run) { SAY.audio = false; return false; }   // the phone blocked the sound: use the browser voice
+    if (!ok || run !== SAY.run) break;
   }
-  done();
+  finish();
   return true;
 }
-function speak(text, force) {
-  if ((!S.speak && !force) || !window.speechSynthesis) return;
-  try {
-    stopSpeaking();
-    const clean = speechText(text); if (!clean) return;
-    const filN = (String(text).match(/\b(ang|ng|mga|sa|na|po|ka|mo|ko|kung|para|dito|ito|hindi|lang|ay|at|kapag|ngayon|nasa|ka|kayo|tayo)\b/gi) || []).length;
-    const enN = (String(text).match(/\b(the|and|is|are|you|your|to|of|in|it|with|for)\b/gi) || []).length;
-    const fil = filN >= 3 || (filN >= 2 && filN * 2 >= enN);
-    if (fil && !speak.noServer) {
-      const wasWake0 = S.wake && wakeRec; if (wasWake0) stopWake();
-      speakServer(clean, wasWake0).then(ok => { if (!ok) { speak.noServer = true; try { speak(text, true); } finally { speak.noServer = false; } } });
-      return;
-    }
-    const voice = pickVoice(fil);
-    // sentences end at . ! ? followed by a space (so "28.2" and "1.5" stay whole); short ones are joined so it flows
-    const parts = [];
-    clean.split(/(?<=[.!?])\s+/).forEach(x => { const last = parts[parts.length - 1]; if (last && (last + " " + x).length < 180) parts[parts.length - 1] = last + " " + x; else parts.push(x); });
-    const wasWake = S.wake && wakeRec; if (wasWake) stopWake();
-    parts.map(x => x.trim()).filter(Boolean).forEach((part, i, all) => {
-      const u = new SpeechSynthesisUtterance(part);
-      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = fil ? "fil-PH" : "en-US";
-      u.rate = fil ? 0.95 : 1; u.pitch = 1;
-      if (i === all.length - 1) u.onend = u.onerror = () => { if (wasWake && S.wake) setTimeout(startWake, 400); };
-      speechSynthesis.speak(u);
-    });
-  } catch { /* reading aloud is optional */ }
+function speakBrowser(clean, fil, run, id, finish) {
+  if (!window.speechSynthesis) return finish();
+  const voice = pickVoice(fil), parts = [];
+  // sentences end at . ! ? followed by a space (so "28.2" and "1.5" stay whole); short ones are joined so it flows
+  clean.split(/(?<=[.!?])\s+/).forEach(x => { const last = parts[parts.length - 1]; if (last && (last + " " + x).length < 180) parts[parts.length - 1] = last + " " + x; else parts.push(x); });
+  SAY.parts = parts.map(x => x.trim()).filter(Boolean); SAY.part = 0; SAY.audio = false;
+  // Pausing cancels the sentence being read and continue starts that sentence again (Chrome's own pause is unreliable).
+  SAY.next = seg => {
+    if (run !== SAY.run || seg !== SAY.seg) return;
+    if (SAY.part >= SAY.parts.length) return finish();
+    const u = new SpeechSynthesisUtterance(SAY.parts[SAY.part]);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = fil ? "fil-PH" : "en-US";
+    u.rate = fil ? 0.95 : 1; u.pitch = 1;
+    u.onstart = () => { if (run === SAY.run && SAY.state === "loading") sayState(id, "playing"); };
+    u.onend = u.onerror = () => { if (run !== SAY.run || seg !== SAY.seg) return; SAY.part++; SAY.next(seg); };
+    speechSynthesis.speak(u);
+  };
+  SAY.next(++SAY.seg);
 }
 function stopSpeaking() {
-  speakRun++;
+  SAY.run++; SAY.seg++; SAY.next = null;
   try { window.speechSynthesis && speechSynthesis.cancel(); } catch { /* ignore */ }
-  if (audioEl) { try { audioEl.pause(); } catch { /* ignore */ } audioEl = null; }
+  if (audioEl) { try { audioEl.pause(); } catch { /* ignore */ } }
+  if (SAY.resolve) { const r = SAY.resolve; SAY.resolve = null; r(false); }
+  SAY.audio = false;
+  if (SAY.state !== "idle") sayState(null, "idle");
 }
 const guessFil = t => (String(t).match(/\b(ang|ng|mga|sa|na|po|ka|mo|ko|kung|para|dito|ito|hindi|lang|ay|at|kapag|ngayon|mo|nasa)\b/gi) || []).length >= 2;
 
@@ -849,8 +955,10 @@ setTimeout(() => flush(false), 1500);
 
 // ---------------------------------------------------------------- events
 root.addEventListener("click", e => {
+  unlockAudio();
   const el = e.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act;
+  if (act === "say") return toggleSay(el.dataset.id);
   if (act === "close") return close();
   if (act === "home") return renderHome();
   if (act === "mic") return needSetup(() => listen("report"));
@@ -883,7 +991,7 @@ root.addEventListener("click", e => {
   }
 });
 root.addEventListener("submit", e => {
-  e.preventDefault();
+  e.preventDefault(); unlockAudio();
   if (e.target.id === "la-form") { const t = $("#la-text").value.trim(); if (t) reportFrom(t); }
   if (e.target.id === "la-askform") { const t = $("#la-q").value.trim(); if (t) sendChat(t, false); else renderChat(); }
   if (e.target.id === "la-chatform") { const t = $("#la-cq").value.trim(); if (t) sendChat(t, false); }
@@ -895,7 +1003,6 @@ root.addEventListener("submit", e => {
 });
 root.addEventListener("change", e => {
   if (e.target.id === "la-wake") { if (e.target.checked && !store.get("voiceSetup", false)) { e.target.checked = false; return renderSetup(() => { renderHome(); setWake(true); }); } setWake(e.target.checked); }
-  if (e.target.id === "la-speak") { S.speak = e.target.checked; store.set("speak", S.speak); if (!S.speak) stopSpeaking(); }
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || !S.open) return;

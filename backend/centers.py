@@ -8,7 +8,7 @@ from shapely.geometry import Point
 
 import db
 import hazard
-from settings import CENTERS_PATH
+from settings import CENTERS_PATH, SERVERLESS
 
 
 def _write_all(con, rows):
@@ -63,6 +63,25 @@ def start():
     threading.Thread(target=sim_loop, daemon=True).start()
 
 
+_synced = {"at": 0.0}
+
+
+def reload(force=False):
+    """Serverless only: re-read the centers from the database, so an admin change made on one copy of the app is seen
+    by every copy. Writes always re-read first (force=True); reads at most every 3 seconds."""
+    if not SERVERLESS or (not force and time.time() - _synced["at"] < 3):
+        return
+    fresh = load_centers()
+    with LOCK:
+        old = dict(LIVE)
+        CENTERS[:] = fresh
+        BY_ID.clear(); BY_ID.update({c["id"]: c for c in fresh})
+        LIVE.clear()
+        LIVE.update({c["id"]: {"occupied": c["occupied"], "status": c["status"],
+                               "updated": (old.get(c["id"]) or {}).get("updated")} for c in fresh})
+    _synced["at"] = time.time()
+
+
 def save_centers():
     """Save current numbers in the database so admin edits survive a restart."""
     rows = [{**c, "occupied": LIVE[c["id"]]["occupied"], "status": LIVE[c["id"]]["status"]} for c in CENTERS]
@@ -84,6 +103,12 @@ def snapshot():
 
 
 def init_app(app, need_admin):
+    @app.before_request
+    def _centers_sync():
+        if SERVERLESS and request.path.startswith("/api/"):
+            reload(force=request.method not in ("GET", "HEAD", "OPTIONS")
+                   and request.path.startswith(("/api/centers", "/api/admin/centers", "/api/sim")))
+
     @app.get("/api/centers")
     def api_centers():
         return jsonify(snapshot())

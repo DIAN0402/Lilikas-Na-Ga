@@ -870,7 +870,7 @@ def chat(messages, lat, lon, assess_fn, feed_fn, centers_fn):
                 emergency = emergency or bool(out.get("emergency"))
                 return {"reply": reply, "guides": [guide_view(by_id[i], sit["center"]) for i in ids],
                         "emergency": emergency, "suggest_report": report_like or bool(out.get("suggest_report")),
-                        "engine": "model", "place": place, "weather": bool(live.get("weather")),
+                        "engine": "model", "place": place, "weather": bool(live.get("weather")), "language": lang,
                         "web": bool(out.get("_searched_web"))}
         except ModelError:
             pass
@@ -888,7 +888,7 @@ def chat(messages, lat, lon, assess_fn, feed_fn, centers_fn):
         reply = ("Hindi ko maabot ang AI ngayon, pero ito ang mga gabay para sa sitwasyon mo."
                  if fil else "I can't reach the AI right now, but these guides fit your situation.")
     return {"reply": reply, "guides": [guide_view(g, sit["center"]) for g in rule_pick(ranked)],
-            "emergency": emergency, "suggest_report": report_like, "engine": "rules", "place": place}
+            "emergency": emergency, "suggest_report": report_like, "engine": "rules", "place": place, "language": lang}
 
 
 def init_app(app, need_admin, assess_fn, feed_fn, centers_fn, who=lambda: None):
@@ -1056,6 +1056,8 @@ def init_app(app, need_admin, assess_fn, feed_fn, centers_fn, who=lambda: None):
         note = str(b.get("note") or "").strip()[:500] or None
         if status is None and assigned is None and not note:
             return jsonify(error="Nothing to change."), 400
+        if status is not None and not note:          # every status change needs a note for the team (who, what was done)
+            return jsonify(error="Add a note before changing the report's status.", field="note"), 400
         row = update_report(rid, status=status, assigned_to=assigned, note=note, by=who())
         if not row:
             return jsonify(error="unknown report"), 404

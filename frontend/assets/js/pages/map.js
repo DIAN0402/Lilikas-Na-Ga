@@ -6,7 +6,9 @@ const STATUS = { open: "Open", full: "Full", closed: "Closed", unavailable: "Una
 let centers = [], sel = null, plan = null, chosen = null, openOnly = false, mode = LNG.store.get("mode", "walking"), seq = 0, lastPlanAt = 0;
 const fac = new Set();
 const l0 = LNG.loc();
-const kit = MapKit.create($("#map"), { lat: l0.lat, lon: l0.lon, zoom: 14 });
+// On a phone the map opens zoomed in on the person's location (street level) instead of showing the whole route.
+const phone = () => matchMedia("(max-width: 900px)").matches;
+const kit = MapKit.create($("#map"), { lat: l0.lat, lon: l0.lon, zoom: phone() ? 16 : 14 });
 kit.addHazard("boundary"); kit.addHazard("flood");
 
 // ---------------------------------------------------------------- filters
@@ -58,7 +60,7 @@ function drawPlan(fit) {
     ${others.length ? `<div class="muted" style="font-size:11.5px;margin-top:10px">Other options</div>` + others.slice(0, 3).map(o => `<button class="alt" data-pick="${esc(o.center.id)}"><span>${esc(o.center.name)}</span><span>${Math.round(o.duration_min)} min · ${o.center.spaces} spaces</span></button>`).join("") : ""}`;
   $$("#routebox [data-pick]").forEach(b => b.onclick = () => choose(b.dataset.pick || null));
   const rv = $("#review"); rv.removeAttribute("aria-disabled"); rv.href = `route.html?to=${encodeURIComponent(r.center.id)}&mode=${mode}`;
-  if (fit) { const l = LNG.loc(); kit.fit([[l.lat, l.lon], ...r.geometry]); }
+  if (fit) { const l = LNG.loc(); if (phone()) kit.focus(l.lat, l.lon, 16); else kit.fit([[l.lat, l.lon], ...r.geometry]); }
   render();
 }
 function choose(id) {
@@ -110,7 +112,7 @@ async function refresh() {
   }
 }
 
-function setYou(fit) { const l = LNG.loc(); kit.setYou(l.lat, l.lon); chosen = null; plan = null; fetchPlan(fit); }
+function setYou(fit) { const l = LNG.loc(); kit.setYou(l.lat, l.lon); if (fit && phone()) kit.focus(l.lat, l.lon, 16); chosen = null; plan = null; fetchPlan(fit); }
 // Clicking the map no longer moves "Your location": the place is chosen only from the location picker in the top bar
 // (which checks the Batangas City boundary). The map still pans, zooms and lets you tap a center to plan a route.
 LNG.on("location", () => setYou(true));

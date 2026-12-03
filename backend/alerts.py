@@ -30,7 +30,7 @@ from shapely.geometry import Point, Polygon
 import batangas_risk as br
 from geo import haversine_km
 import db
-from settings import ALERTS_PATH
+from settings import ALERTS_PATH, SERVERLESS
 
 PHT = timezone(timedelta(hours=8))   # PHIVOLCS times are Philippine Time
 USER_AGENT = "BatangasHazardApp/1.0"
@@ -391,6 +391,29 @@ def current_feed():
     return items
 
 
+_synced = {"at": 0.0, "storms": 0.0, "quakes": 0.0}
+
+
+def sync(force=False):
+    """Serverless only: re-read the alerts from the database, so every copy of the app shows the same list (one copy
+    may have just saved an alert another copy has never seen). Writes always re-read first (force=True); reads at
+    most every 3 seconds. With no background threads, storms and earthquakes are also checked here when due."""
+    if not SERVERLESS:
+        return
+    now = time.time()
+    if force or now - _synced["at"] >= 3:
+        with LOCK:
+            _load()
+        _synced["at"] = now
+    for name, refresh, every in (("storms", refresh_storms, STORM_POLL), ("quakes", refresh_quakes, QUAKE_POLL)):
+        if not force and now - _synced[name] >= every:
+            _synced[name] = now
+            try:
+                refresh()
+            except Exception as exc:       # a bad feed must never break the page
+                print(f"Alert check failed ({name}): {exc}")
+
+
 def _poll(refresh, seconds):
     while True:
         try:
@@ -449,6 +472,11 @@ def init_app(app, need_admin, can_post=None, who=lambda: None):
     _load()
     can_post = can_post or (lambda: not need_admin())
 
+    @app.before_request
+    def _alerts_sync():
+        if SERVERLESS and request.path.startswith("/api/"):
+            sync(force=request.method not in ("GET", "HEAD", "OPTIONS") and request.path.startswith("/api/admin/alerts"))
+
     @app.get("/api/admin/alerts")
     def api_alert_list():
         if need_admin():
@@ -496,7 +524,14 @@ def init_app(app, need_admin, can_post=None, who=lambda: None):
         with LOCK:
             ALERTS.insert(0, a)
             _save()
-        return jsonify(view(a)), 201
+        # Send the SMS/email right away, in this same request (on Vercel there is no background loop to do it later).
+        # Only evacuation orders and local-government advisories are ever sent; dispatch_once checks that.
+        import alert_dispatch                      # imported here: alert_dispatch imports this module
+        try:
+            sent = alert_dispatch.dispatch_once()
+        except Exception as exc:                   # the alert is saved either way
+            sent = {"error": f"Could not send SMS/email: {exc}"}
+        return jsonify({**view(a), "delivery": sent}), 201
 
     @app.post("/api/admin/alerts/<aid>/end")
     def api_alert_end(aid):

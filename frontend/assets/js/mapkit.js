@@ -85,6 +85,7 @@ function create(el, { lat, lon, zoom = 14, interactive = true } = {}) {
     });
   };
 
+  kit.focus = (lat, lon, zoom = 16) => map.setView([lat, lon], zoom, { animate: true });
   kit.fit = points => { if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 16 }); };
   setTimeout(() => map.invalidateSize(), 60);
   return kit;

@@ -67,9 +67,9 @@ def test_reports_are_saved_once_and_staff_can_update_them(client, admin):
     rows = client.get("/api/admin/reports", headers=admin).get_json()["reports"]
     assert rows[0]["quote"] == "Baha na po" and rows[0]["status"] == "new"
     rid = rows[0]["id"]
-    assert client.post(f"/api/admin/reports/{rid}", headers=admin, json={"status": "seen"}).get_json()["status"] == "seen"
+    assert client.post(f"/api/admin/reports/{rid}", headers=admin, json={"status": "seen", "note": "Checked by staff"}).get_json()["status"] == "seen"
     assert assist.list_reports()[0]["status"] == "seen"
-    assert client.post("/api/admin/reports/nope", headers=admin, json={"status": "seen"}).status_code == 404
+    assert client.post("/api/admin/reports/nope", headers=admin, json={"status": "seen", "note": "Checked by staff"}).status_code == 404
 
 
 def test_staff_alerts_survive_a_restart(client, admin):

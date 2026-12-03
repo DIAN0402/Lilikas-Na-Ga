@@ -60,7 +60,7 @@ def test_report_status_assignment_and_history(client, admin):
                     json={"status": "responding", "assigned_to": "Rescue team 2", "note": "On the way"}).get_json()
     assert r["status"] == "responding" and r["assigned_to"] == "Rescue team 2"
     assert r["history"][-1]["by"] == "Maria Santos" and r["notes"][0]["text"] == "On the way"
-    assert client.post("/api/admin/reports/r1", headers=boss, json={"status": "nope"}).status_code == 400
+    assert client.post("/api/admin/reports/r1", headers=boss, json={"status": "nope", "note": "Checked by staff"}).status_code == 400
 
 
 def test_guide_edits_reach_assist(client, admin):
@@ -93,3 +93,17 @@ def test_old_records_with_coordinates_count_as_barangay_not_set():
     assert admin_api.barangay_name("Brgy. 13.7689, 121.0702") == ""
     assert admin_api.barangay_name("Pinned spot, Batangas City") == ""
     assert admin_api.barangay_name("Brgy. Santa Rita Karsada, Batangas City") == "Santa Rita Karsada"
+
+
+def test_status_change_needs_a_note(client, admin):
+    boss = setup_admin(client, admin)
+    assist.save_report({"id": "r2", "client_id": None, "created": "2026-07-20T10:00:00+08:00", "status": "new",
+                        "report_type": "flood", "barangay": "Wawa", "lat": 13.75, "lon": 121.05, "quote": "baha"})
+    r = client.post("/api/admin/reports/r2", headers=boss, json={"status": "verified"})
+    assert r.status_code == 400 and r.get_json()["field"] == "note"
+    r = client.post("/api/admin/reports/r2", headers=boss, json={"status": "verified", "note": "   "})
+    assert r.status_code == 400
+    r = client.post("/api/admin/reports/r2", headers=boss, json={"status": "verified", "note": "Called the caller back"}).get_json()
+    assert r["status"] == "verified" and r["notes"][-1]["text"] == "Called the caller back"
+    # assigning a team alone still works without a note
+    assert client.post("/api/admin/reports/r2", headers=boss, json={"assigned_to": "Rescue team 1"}).status_code == 200

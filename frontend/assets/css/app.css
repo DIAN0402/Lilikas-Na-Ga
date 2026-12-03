@@ -207,3 +207,25 @@ body.app { background: linear-gradient(160deg, #fff 0%, var(--paper) 40%, #fdeee
 .np-empty { display: flex; gap: 6px; align-items: center; margin: 0; padding: 18px 14px; font-size: 12.5px; color: var(--slate); }
 .np-empty svg { width: 14px; height: 14px; color: #2e7d32; }
 .np-more { display: block; text-align: center; padding: 10px; font-size: 12px; font-weight: 700; color: var(--red); text-decoration: none; border-top: 1px solid var(--line); }
+
+/* notifications pop-up (shell.js) */
+.notify-dlg { border: 0; border-radius: 18px; padding: 28px 26px 22px; max-width: 440px; width: calc(100% - 32px); box-shadow: 0 20px 60px #0005; text-align: center; color: var(--ink, #14213d); }
+.notify-dlg::backdrop { background: #0e070999; }
+.notify-dlg .nd-ic { width: 54px; height: 54px; border-radius: 50%; background: #fdecec; color: var(--red); display: grid; place-items: center; margin: 0 auto 12px; }
+.notify-dlg .nd-ic .ic { width: 26px; height: 26px; }
+.notify-dlg h2 { margin: 0 0 8px; font-size: 22px; }
+.notify-dlg p { margin: 0 0 10px; font-family: var(--serif); color: var(--slate); font-size: 14px; line-height: 1.5; }
+.notify-dlg .nd-fine { font-size: 12px; }
+.notify-dlg .nd-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.notify-dlg .nd-link { display: inline-block; margin-top: 12px; font-size: 13px; color: var(--red); font-weight: 700; }
+.notify-dlg .nd-x { position: absolute; top: 12px; right: 12px; border: 0; background: none; cursor: pointer; color: var(--slate); padding: 6px; }
+
+/* Phone (one row on top): place picker on the left, bell and account on the right; no "Use my location" link
+   (the place picker already has "Use my device location") */
+@media (max-width: 900px) {
+  .topbar { flex-wrap: nowrap; gap: 10px; }
+  .topbar > div:first-child { min-width: 0; flex: 0 1 auto; }
+  .topbar .loc-btn { max-width: 100%; }
+  .topbar .use-loc { display: none; }
+  .topbar .bellwrap, .topbar .who { flex: none; }
+}

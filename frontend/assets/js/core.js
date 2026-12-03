@@ -17,6 +17,21 @@ if (qsApi && /^https?:\/\//.test(qsApi)) store.set("api", qsApi.replace(/\/$/, "
 const API_BASE = (store.get("api", null) || CFG.API_BASE || "").replace(/\/$/, "");
 
 // ---------------------------------------------------------------- API
+// Slow or no internet: the last good answer of these read-only calls is kept on the device. When the server cannot be
+// reached (or is too slow), that saved answer is shown instead of an error, marked with  _saved: <time>  so a page can
+// say "Saved at 14:05". Nothing personal is kept here (account, report and preference calls are never saved).
+const SAVE_GET = /^\/api\/(overview|weather|feed|centers|assist\/context|assist\/guides|alert-delivery\/status)\b/;
+const savedKey = path => "saved:" + path.replace(/([?&])(lat|lon)=(-?\d+\.\d{2})\d*/g, "$1$2=$3");   // ~1 km: nearby spots share a copy
+function saveAnswer(path, data) {
+  if (!SAVE_GET.test(path) || !data || typeof data !== "object") return;
+  try { const txt = JSON.stringify(data); if (txt.length < 400000) store.set(savedKey(path), { at: Date.now(), data }); } catch { /* full: not saved */ }
+}
+function savedAnswer(path) {
+  if (!SAVE_GET.test(path)) return null;
+  const s = store.get(savedKey(path), null);
+  if (!s || Date.now() - s.at > 3 * 86400000) return null;     // older than 3 days is too old to show
+  return Array.isArray(s.data) ? Object.assign(s.data.slice(), { _saved: s.at }) : { ...s.data, _saved: s.at };
+}
 class ApiError extends Error { constructor(msg, status, data) { super(msg); this.status = status; this.data = data; } }
 async function api(path, { method = "GET", body, timeout = 20000, admin } = {}) {
   const headers = { Accept: "application/json" };
@@ -24,16 +39,23 @@ async function api(path, { method = "GET", body, timeout = 20000, admin } = {}) 
   const s = session();
   if (s) headers.Authorization = "Bearer " + s.token;
   if (admin) headers["X-Admin-Key"] = admin;
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  const saved = method === "GET" && !admin ? savedAnswer(path) : null;
+  // with a saved copy ready, wait at most 8 s for the network before showing it
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), saved ? Math.min(timeout, 8000) : timeout);
   let res;
   try {
     res = await fetch(API_BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal });
   } catch (e) {
+    if (saved) { emit("saved", { path, at: saved._saved }); return saved; }
     throw new ApiError(navigator.onLine === false ? "You are offline." : "Can't connect right now. Check your internet connection and try again.", 0);
   } finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
-  if (!res.ok) throw new ApiError((data && data.error) || "Something went wrong. Please try again.", res.status, data);
+  if (!res.ok) {
+    if (saved && res.status >= 500) { emit("saved", { path, at: saved._saved }); return saved; }
+    throw new ApiError((data && data.error) || "Something went wrong. Please try again.", res.status, data);
+  }
+  if (method === "GET" && !admin) saveAnswer(path, data);
   return data;
 }
 const apiUrl = p => API_BASE + p;
@@ -180,6 +202,8 @@ const P = {
   firstaid: '<rect x="3" y="6" width="18" height="15" rx="2"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M12 10v7M8.5 13.5h7"/>',
   battery: '<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M6 11v2M10 11v2"/>',
   flag: '<path d="M4 22V4M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1"/>',
+  volume: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/>',
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
   hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16a2 2 0 0 1 3-2.7L8 15"/>',
 };
 function icon(name, cls = "") {
@@ -220,6 +244,10 @@ function pct(n, d) { return d ? Math.max(0, Math.min(100, Math.round(n / d * 100
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
+
+let savedNoted = false;
+on("saved", d => { if (savedNoted) return; savedNoted = true;
+  toast(`Slow or no connection. Showing information saved at ${fmtTime(new Date(d.at).toISOString(), true)}.`, 6000); });
 
 window.LNG = { CFG, API_BASE, api, apiUrl, ApiError, store, session, setSession, user, setUser, logout,
   isWithinCityBoundary,

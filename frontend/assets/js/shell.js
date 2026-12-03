@@ -41,7 +41,7 @@ function topbar() {
       </div>
     </div>
     <span class="grow"></span>
-    <button class="link" data-locate>${icon("locate")}<span data-i18n>Use my location</span></button>
+    <button class="link use-loc" data-locate>${icon("locate")}<span data-i18n>Use my location</span></button>
     <div class="lang" role="group" aria-label="Language"><button data-lang="en">EN</button>/<button data-lang="fil">Filipino</button></div>
     <div class="bellwrap">
       <button class="iconbtn" id="bell-btn" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" aria-controls="notifpop">${icon("bell")}<span class="ping" id="bell-ping" hidden></span></button>
@@ -375,6 +375,52 @@ async function checkNotify() {
   } catch { /* try again later */ }
 }
 checkNotify(); setInterval(checkNotify, 180000);
+
+// Notifications pop-up: the site checks first whether notifications are already on. If they are (or this browser cannot
+// show them, or the person blocked them), nothing appears. If they are off, a pop-up offers to turn them on; "Not now"
+// hides it for the rest of this visit.
+function notifyIsOn() {
+  const prefs = LNG.store.get("alertPrefs", {});
+  return !!prefs.notify && "Notification" in window && Notification.permission === "granted";
+}
+async function turnOnNotify() {
+  const prefs = LNG.store.get("alertPrefs", null) || { topics: ((LNG.user() || {}).preferences || {}).alert_topics || ["rain_flood", "earthquake", "local"] };
+  let r = Notification.permission;
+  if (r !== "granted") r = await Notification.requestPermission();
+  prefs.notify = r === "granted"; LNG.store.set("alertPrefs", prefs);
+  if (r !== "granted") { LNG.toast(r === "denied" ? "Notifications are blocked. You can allow them later in your browser's site settings." : "Notifications stay off."); return false; }
+  try { const d = await LNG.api("/api/feed"); LNG.store.set("notified", (d.alerts || []).map(a => a.id)); } catch { /* only new alerts from now on */ }
+  try { new Notification("Lilikas na ga?", { body: "Notifications are on. We will notify you about new alerts while the site is open." }); } catch { /* some phones only allow this from the app */ }
+  LNG.emit("notify", true);
+  return true;
+}
+function askNotify() {
+  if (!("Notification" in window) || Notification.permission === "denied" || notifyIsOn()) return;
+  if (/alert-preferences\.html$/.test(location.pathname)) return;
+  try { if (sessionStorage.getItem("lilikas.notifyAsked")) return; } catch { /* private mode: ask */ }
+  // one question at a time: wait until the "Share your location?" / "Pin your spot" box is closed
+  if (document.querySelector("#locask, #pickmap, dialog.notify-dlg")) { setTimeout(askNotify, 1000); return; }
+  const dlg = document.createElement("dialog");
+  dlg.className = "notify-dlg"; dlg.setAttribute("aria-labelledby", "nd-title");
+  dlg.innerHTML = `<button class="nd-x" type="button" aria-label="Close">${icon("x")}</button>
+    <span class="nd-ic">${icon("bell")}</span>
+    <h2 id="nd-title">Turn on alert notifications?</h2>
+    <p>Get a notification when a new rain, flood, earthquake or local alert is posted for your area while this site is open.
+      We ask your browser for permission first, and you can turn them off anytime.</p>
+    <p class="nd-fine">Delivery is not guaranteed and does not replace official channels.</p>
+    <div class="nd-row"><button class="btn primary" type="button" data-nd="on">${icon("bell")} Turn on notifications</button>
+      <button class="btn" type="button" data-nd="later">Not now</button></div>
+    <a class="nd-link" href="alert-preferences.html">Choose which alerts</a>`;
+  document.body.appendChild(dlg);
+  const done = () => { try { sessionStorage.setItem("lilikas.notifyAsked", "1"); } catch { /* ignore */ } dlg.close(); dlg.remove(); };
+  dlg.querySelector(".nd-x").onclick = done;
+  dlg.querySelector('[data-nd="later"]').onclick = done;
+  dlg.addEventListener("cancel", done);
+  dlg.querySelector('[data-nd="on"]').onclick = async () => { await turnOnNotify(); done(); };
+  try { dlg.showModal(); } catch { dlg.setAttribute("open", ""); }
+}
+setTimeout(askNotify, 1500);
+window.LilikasNotify = { isOn: notifyIsOn, turnOn: turnOnNotify };
 
 // Refresh the signed-in user's details once per page (session may have expired on the server after a restart)
 if (LNG.user()) LNG.api("/api/auth/me").then(d => LNG.setUser(d.user)).catch(e => { if (e.status === 401) { LNG.store.del("session"); } });

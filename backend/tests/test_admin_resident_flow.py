@@ -117,7 +117,7 @@ def test_center_edits_show_on_the_resident_map(client, admin):
     assert r.status_code == 200 and r.get_json()["status"] == "full"        # open + no room left = full
     c = next(x for x in client.get("/api/centers").get_json() if x["id"] == "a")
     assert (c["capacity"], c["occupied"], c["status"]) == (120, 120, "full")
-    client.post("/api/centers/a", headers=boss, json={"status": "closed"})
+    client.post("/api/centers/a", headers=boss, json={"status": "closed", "note": "Checked by staff"})
     assert next(x for x in client.get("/api/centers").get_json() if x["id"] == "a")["status"] == "closed"
     client.post("/api/centers/a", headers=boss, json={"status": "open", "occupied": 10})
     client.post("/api/sim", headers=boss, json={"mode": "paused"})
@@ -125,8 +125,8 @@ def test_center_edits_show_on_the_resident_map(client, admin):
 
 def test_added_and_removed_centers(client, admin):
     boss = staff(client, admin)
-    new = client.post("/api/admin/centers", headers=boss, json={"name": "Barangay Hall Wawa", "lat": 13.75,
-                                                                "lon": 121.04, "capacity": 80,
+    new = client.post("/api/admin/centers", headers=boss, json={"name": "Barangay Hall Wawa", "lat": 13.7565,
+                                                                "lon": 121.0583, "capacity": 80,
                                                                 "facilities": ["Water", "Bogus"]}).get_json()
     listed = {c["id"]: c for c in client.get("/api/centers").get_json()}
     assert listed[new["id"]]["name"] == "Barangay Hall Wawa" and listed[new["id"]]["facilities"] == ["Water"]
@@ -137,7 +137,7 @@ def test_added_and_removed_centers(client, admin):
 def test_centers_need_a_staff_log_in(client, admin):
     staff(client, admin)
     juan = resident(client)
-    assert client.post("/api/centers/a", headers=juan, json={"status": "closed"}).status_code == 401
+    assert client.post("/api/centers/a", headers=juan, json={"status": "closed", "note": "Checked by staff"}).status_code == 401
     assert client.post("/api/admin/centers", json={"name": "X"}).status_code == 401
     assert client.delete("/api/centers/a").status_code == 401
     assert client.post("/api/sim", json={"mode": "storm"}).status_code == 401
@@ -176,7 +176,7 @@ def test_resident_report_reaches_the_admin_queue_and_overview(client, admin):
     k = client.get("/api/admin/overview", headers=boss).get_json()
     assert k["kpis"]["reports_new"] == 1 and k["kpis"]["life_in_danger_open"] == 1
     assert k["barangays"][0]["barangay"] == "Poblacion"
-    client.post(f"/api/admin/reports/{rid}", headers=boss, json={"status": "resolved"})
+    client.post(f"/api/admin/reports/{rid}", headers=boss, json={"status": "resolved", "note": "Checked by staff"})
     k = client.get("/api/admin/overview", headers=boss).get_json()["kpis"]
     assert k["reports_new"] == 0 and k["life_in_danger_open"] == 0
 
