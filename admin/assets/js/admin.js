@@ -36,11 +36,11 @@ async function logout() {
 // ---------------------------------------------------------------- API
 class ApiError extends Error { constructor(msg, status, data) { super(msg); this.status = status; this.data = data; } }
 // Saved answers (cache), like the resident site. The dashboard numbers, city risk, centers and feed are kept on this
-// device: a recent copy (2 minutes) is shown at once while a fresh one loads in the background for the next refresh;
-// an older copy is shown only if the server is unreachable or too slow (8 s). Reports and staff lists hold personal
-// data and are never kept. Any change (posting an alert, editing a center...) clears the saved copies.
+// device for a day: whenever a copy exists it is shown AT ONCE and a fresh one loads in the background; pages that
+// pass onUpdate(data) redraw when it arrives. Reports and staff lists hold personal data and are never kept.
+// Any change (posting an alert, editing a center...) clears the saved copies, so the next look is fresh.
 const SAVE_GET = /^\/api\/(admin\/(overview|city-risk|barangays|residents)|centers|feed)\b/;
-const FRESH_MS = 120000, refreshing = new Set();
+const refreshing = new Set();
 function savedAnswer(path) {
   if (!SAVE_GET.test(path)) return null;
   const s = store.get("saved:" + path, null);
@@ -58,22 +58,25 @@ async function api(path, opts = {}) {
   const { method = "GET", fresh } = opts;
   if (method === "GET" && !fresh) {
     const hit = savedAnswer(path);
-    if (hit && Date.now() - hit._saved < FRESH_MS) {
+    if (hit) {
+      const before = JSON.stringify({ ...hit, _saved: undefined });
       if (!refreshing.has(path)) {
         refreshing.add(path);
-        api(path, { ...opts, fresh: true }).catch(() => {}).finally(() => refreshing.delete(path));
+        apiNetwork(path, { ...opts, fresh: true, timeout: Math.max(opts.timeout || 20000, 40000) })
+          .then(d => { if (opts.onUpdate && JSON.stringify({ ...d, _saved: undefined }) !== before) { try { opts.onUpdate(d); } catch (e) { console.warn(e); } } })
+          .catch(() => {}).finally(() => refreshing.delete(path));
       }
       return hit;
     }
   }
   return apiNetwork(path, opts);
 }
-async function apiNetwork(path, { method = "GET", body, timeout = 20000, quiet401 = false } = {}) {
+async function apiNetwork(path, { method = "GET", body, timeout = 20000, quiet401 = false, fresh } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const s = session();
   if (s) headers["X-Staff-Token"] = s.token;
-  const saved = method === "GET" ? savedAnswer(path) : null;
+  const saved = method === "GET" && !fresh ? savedAnswer(path) : null;
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), saved ? Math.min(timeout, 8000) : timeout);
   let res;
   try {
@@ -236,11 +239,15 @@ async function health() {
 async function start(active) {
   if (!session()) { toLogin(); return null; }
   renderShell(active);
-  try {
-    const d = await api("/api/staff/me");
-    const s = session(); s.staff = d.staff; store.set("session", s);
-    renderShell(active);
-  } catch (e) { if (e.status !== 401) toast(e.message); }
+  // The staff details saved at log-in are used at once; the server check runs in the background (a cold Vercel start
+  // can take several seconds). An expired session still sends you to the log-in page as soon as the answer comes.
+  const check = api("/api/staff/me").then(d => {
+    const s = session(); if (!s) return;
+    const changed = JSON.stringify(s.staff) !== JSON.stringify(d.staff);
+    s.staff = d.staff; store.set("session", s);
+    if (changed) { renderShell(active); hydrateIcons(); }
+  }).catch(e => { if (e.status !== 401) toast(e.message); });
+  if (!me()) await check;
   hydrateIcons();
   health(); setInterval(health, 30000);
   return me();

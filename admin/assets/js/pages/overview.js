@@ -16,8 +16,11 @@ function kpi(ic, kind, label, value, note) {
 
 async function load() {
   let d;
-  try { d = await A.api("/api/admin/overview"); }
+  try { d = await A.api("/api/admin/overview", { onUpdate: draw }); }
   catch (e) { $("#kpis").innerHTML = `<div class="card"><p class="error">${esc(e.message)}</p></div>`; return; }
+  draw(d);
+}
+function draw(d) {
   const k = d.kpis;
   $("#kpis").innerHTML =
     kpi("inbox", "", "New reports", k.reports_new, `${k.reports_last_hour} in the last hour`) +
@@ -45,7 +48,16 @@ async function load() {
 async function risk() {
   const el = $("#risk");
   try {
-    const d = await A.api("/api/admin/city-risk", { timeout: 40000 }), r = d.risk;
+    const d = await A.api("/api/admin/city-risk", { timeout: 40000, onUpdate: drawRisk }); drawRisk(d);
+  } catch (e) {
+    el.innerHTML = `<span class="label-pill">${icon("alert")}City risk level today</span><h2>Not available</h2><p>${esc(e.message)}</p>
+      <div class="grow"></div><div class="actions"><button class="btn ghost" id="retry">Try again</button></div>`;
+    $("#retry").onclick = risk;
+  }
+}
+function drawRisk(d) {
+  const el = $("#risk"), r = d.risk;
+  {
     el.innerHTML = `<span class="label-pill">${icon("alert")}City risk level today · Poblacion</span>
       <h2>${esc(r.title)}</h2><p>${esc(r.text)}</p>
       <div class="facts">
@@ -57,10 +69,6 @@ async function risk() {
       <div class="grow"></div>
       <div class="actions">${A.can("post_alerts") ? `<a class="btn primary" href="alerts.html#new">${icon("megaphone")}Post an alert</a>` : ""}
         <a class="btn ghost" href="centers.html">${icon("map")}Open hazard map</a></div>`;
-  } catch (e) {
-    el.innerHTML = `<span class="label-pill">${icon("alert")}City risk level today</span><h2>Not available</h2><p>${esc(e.message)}</p>
-      <div class="grow"></div><div class="actions"><button class="btn ghost" id="retry">Try again</button></div>`;
-    $("#retry").onclick = risk;
   }
 }
 
