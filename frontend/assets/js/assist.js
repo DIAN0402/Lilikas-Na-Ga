@@ -562,7 +562,6 @@ async function sendChat(text, byVoice) {
       body: { lat: p.lat, lon: p.lon, messages: S.chat.map(m => ({ role: m.role, content: m.content })) } });
     const id = ++msgSeq;
     S.chat.push({ id, role: "assistant", content: d.reply, language: d.language, guides: d.guides || [], emergency: d.emergency, suggest_report: d.suggest_report, weather: !!d.weather, web: !!d.web, from: text });
-    if (byVoice) speak(d.reply, { id, lang: d.language });
   } catch (e) {
     const g = offlineGuides(/baha|flood|tubig/i.test(text) ? "flood" : "other");
     S.chat.push({ id: ++msgSeq, role: "assistant", content: (e.status === 0 ? "I can't connect right now. " : e.message + " ") + (g.length ? "These saved guides may help:" : ""),
@@ -573,7 +572,7 @@ async function sendChat(text, byVoice) {
 }
 // ---- reading answers aloud
 // Every Lilikas answer has a round speaker button: tap it to read the answer aloud, tap again to pause, tap again to
-// continue. Answers to spoken questions are still read aloud by themselves. Filipino and Taglish answers use the real
+// continue. Nothing is read aloud unless the person taps the speaker. Filipino and Taglish answers use the real
 // Tagalog voice made on the server (ElevenLabs) when it has a key; English answers, and any fallback, use the browser's
 // own voice. Server audio is kept on this device (memory + Cache Storage), so replaying an answer, or hearing the same
 // answer again later, starts at once and does not download again on a slow connection.

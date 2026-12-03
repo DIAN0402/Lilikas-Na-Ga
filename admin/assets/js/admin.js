@@ -30,27 +30,66 @@ function toLogin() {
 }
 async function logout() {
   try { await api("/api/staff/logout", { method: "POST", quiet401: true }); } catch { /* already signed out */ }
-  store.del("session"); location.replace("login.html");
+  store.del("session"); clearSaved(); location.replace("login.html");
 }
 
 // ---------------------------------------------------------------- API
 class ApiError extends Error { constructor(msg, status, data) { super(msg); this.status = status; this.data = data; } }
-async function api(path, { method = "GET", body, timeout = 20000, quiet401 = false } = {}) {
+// Saved answers (cache), like the resident site. The dashboard numbers, city risk, centers and feed are kept on this
+// device: a recent copy (2 minutes) is shown at once while a fresh one loads in the background for the next refresh;
+// an older copy is shown only if the server is unreachable or too slow (8 s). Reports and staff lists hold personal
+// data and are never kept. Any change (posting an alert, editing a center...) clears the saved copies.
+const SAVE_GET = /^\/api\/(admin\/(overview|city-risk|barangays|residents)|centers|feed)\b/;
+const FRESH_MS = 120000, refreshing = new Set();
+function savedAnswer(path) {
+  if (!SAVE_GET.test(path)) return null;
+  const s = store.get("saved:" + path, null);
+  if (!s || Date.now() - s.at > 86400000) return null;
+  return Array.isArray(s.data) ? Object.assign(s.data.slice(), { _saved: s.at }) : { ...s.data, _saved: s.at };
+}
+function saveAnswer(path, data) {
+  if (!SAVE_GET.test(path) || !data || typeof data !== "object") return;
+  try { if (JSON.stringify(data).length < 400000) store.set("saved:" + path, { at: Date.now(), data }); } catch { /* full */ }
+}
+function clearSaved() {
+  try { Object.keys(localStorage).filter(k => k.startsWith("lilikas.admin.saved:")).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
+}
+async function api(path, opts = {}) {
+  const { method = "GET", fresh } = opts;
+  if (method === "GET" && !fresh) {
+    const hit = savedAnswer(path);
+    if (hit && Date.now() - hit._saved < FRESH_MS) {
+      if (!refreshing.has(path)) {
+        refreshing.add(path);
+        api(path, { ...opts, fresh: true }).catch(() => {}).finally(() => refreshing.delete(path));
+      }
+      return hit;
+    }
+  }
+  return apiNetwork(path, opts);
+}
+async function apiNetwork(path, { method = "GET", body, timeout = 20000, quiet401 = false } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const s = session();
   if (s) headers["X-Staff-Token"] = s.token;
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  const saved = method === "GET" ? savedAnswer(path) : null;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), saved ? Math.min(timeout, 8000) : timeout);
   let res;
   try {
     res = await fetch(API_BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal });
   } catch {
+    if (saved) return saved;
     throw new ApiError("Can't reach the Lilikas server. Check that the backend is running.", 0);
   } finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
-  if (res.status === 401 && s && !quiet401) { store.del("session"); toLogin(); }
-  if (!res.ok) throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status, data);
+  if (res.status === 401 && s && !quiet401) { store.del("session"); clearSaved(); toLogin(); }
+  if (!res.ok) {
+    if (saved && res.status >= 500) return saved;
+    throw new ApiError((data && data.error) || `Request failed (${res.status})`, res.status, data);
+  }
+  if (method === "GET") saveAnswer(path, data); else clearSaved();
   return data;
 }
 const apiUrl = p => API_BASE + p;
