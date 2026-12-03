@@ -14,8 +14,7 @@
 </head>
 <body>
 <main id="page" data-nav="prep">
-  <div class="page-head"><div><h1 data-i18n>Preparedness & emergency help</h1><p>Get the essentials ready. Know who to contact and what to share.</p></div>
-    <div class="count"><small>CHECKLIST</small><b>6</b><small>key steps</small></div></div>
+  <div class="page-head"><div><h1 data-i18n>Preparedness & emergency help</h1><p>Get the essentials ready. Know who to contact and what to share.</p></div></div>
 
   <section class="card danger"><span class="ib"><i data-icon="phone"></i></span>
     <div><b>In immediate danger? Call emergency services directly.</b><span>This website does not dispatch responders or monitor requests for help.</span></div>
@@ -24,8 +23,9 @@
   <div class="grid-2">
     <div class="stack">
       <section class="card pad" id="checklist">
-        <h2 class="label" data-i18n>Your household checklist</h2>
-        <div class="between" style="margin-top:12px"><span class="muted serif" style="font-size:12.5px">Start with these six practical steps.</span><span class="pill" id="done-count">0 of 6 complete</span></div>
+        <div class="between" style="align-items:flex-start;gap:12px"><h2 class="label" data-i18n>Your household checklist</h2>
+          <div class="count"><small>CHECKLIST</small><b>6</b><small>key steps</small></div></div>
+        <div class="between" style="margin-top:12px"><span class="muted serif" style="font-size:12.5px">Start with these six practical steps.</span><span class="pill" id="done-count" style="white-space:nowrap">0 of 6 complete</span></div>
         <div class="progress" id="progress"></div>
         <div id="tasks"></div>
         <div class="row no-print" style="margin-top:14px;flex-wrap:wrap"><button class="btn primary" id="dl"><i data-icon="download"></i> Download safety plan</button></div>

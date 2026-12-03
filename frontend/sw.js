@@ -3,7 +3,7 @@
    - Map tiles (tile.openstreetmap.org) and hazard map layers (/layers/*.json from the API): saved after the first
      load and shown from the device next time (tiles are refreshed in the background, about 1,500 kept).
    - API answers are not handled here: core.js keeps its own saved copies. */
-const CACHE = "lilikas-v52";
+const CACHE = "lilikas-v53";
 const SHELL = ["index.html", "overview.html", "map.html", "alerts.html", "preparedness.html", "location.html", "share.html",
   "alert-preferences.html", "route.html", "methodology.html", "login.html", "signup.html", "info.html",
   "assets/css/theme.css", "assets/css/app.css", "assets/css/pages.css", "assets/css/public.css",
